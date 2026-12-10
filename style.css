@@ -175,3 +175,7 @@ a { color: inherit; text-decoration: none; }
 .segmented.four { flex-wrap: wrap; }
 .segmented.four .seg { flex: 1 1 calc(50% - 4px); }
 .btn-danger-fill { background: #fde8e8; color: var(--danger); }
+
+/* ---- 백업 ---- */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.file-btn { display: flex; align-items: center; justify-content: center; }

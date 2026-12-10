@@ -4,6 +4,7 @@ import {
   getTrip, validateTrip, createTrip, updateTrip, daysLostByPeriodChange, deleteTrip,
   setLastTrip, sortTrips, isOngoing, defaultDay, STATUS_LABELS,
   addItem, updateItem, deleteItem, moveItem, toggleDone, setNotice, mapUrl, mapLabel,
+  exportJson, importJson, backupFileName,
 } from "./store.js";
 import { load, save } from "./storage.js";
 
@@ -44,6 +45,7 @@ function parseRoute() {
   const params = new URLSearchParams(query);
   const parts = path.split("/").filter(Boolean);
   if (parts[0] === "new") return { name: "new" };
+  if (parts[0] === "backup") return { name: "backup" };
   if (parts[0] === "trip" && parts[1]) {
     return { name: parts[2] === "edit" ? "edit" : "trip", tripId: parts[1], day: params.get("day") };
   }
@@ -63,6 +65,7 @@ function render({ resetScroll = false } = {}) {
   if (route.name === "new") view = tripForm(null);
   else if (route.name === "edit") view = getTrip(state, route.tripId) ? tripForm(getTrip(state, route.tripId)) : listView();
   else if (route.name === "trip") view = getTrip(state, route.tripId) ? tripView(getTrip(state, route.tripId), route) : listView();
+  else if (route.name === "backup") view = backupView();
   else view = listView();
   app.replaceChildren(...banners().filter(Boolean), view);
   if (resetScroll) window.scrollTo(0, 0);
@@ -87,7 +90,9 @@ function listView() {
   const today = todayStr();
   const { upcoming, past } = sortTrips(state.trips, today);
   return h("section", { class: "view" },
-    h("header", { class: "topbar" }, h("h1", {}, "내 여행")),
+    h("header", { class: "topbar" },
+      h("h1", {}, "내 여행"),
+      h("a", { class: "text-btn", href: "#/backup" }, "백업")),
     state.trips.length === 0 && h("p", { class: "empty" }, "아직 여행이 없어요. 새 여행을 만들어 보세요."),
     upcoming.length > 0 && h("h2", { class: "group" }, "다가오는 여행"),
     upcoming.map((t) => tripCard(t, today)),
@@ -308,7 +313,62 @@ function noticeSheet(trip, date) {
   ]);
 }
 
+// ---- 백업 ----
+function backupView() {
+  const error = h("p", { class: "form-error", role: "alert" });
+
+  const exportBackup = () => {
+    const blob = new Blob([exportJson(state)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = h("a", { href: url, download: backupFileName(todayStr()) });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const fileInput = h("input", {
+    id: "import-file", type: "file", accept: ".json,application/json", class: "visually-hidden",
+    onChange: async () => {
+      const file = fileInput.files[0];
+      fileInput.value = "";
+      if (!file) return;
+      error.textContent = "";
+      let next;
+      try {
+        next = importJson(await file.text());
+      } catch (e) {
+        error.textContent = e.message;
+        return;
+      }
+      if (!confirm("지금 있는 여행이 모두 백업 내용으로 바뀌어요. 계속할까요?")) return;
+      state = next;
+      saveFailed = !save(localStorage, state);
+      location.hash = "#/";
+    },
+  });
+
+  return h("section", { class: "view" },
+    h("header", { class: "topbar" },
+      h("a", { class: "icon-btn", href: "#/", "aria-label": "여행 목록" }, "←"),
+      h("h1", {}, "백업")),
+    h("div", { class: "notice" }, h("p", { class: "notice-text" },
+      "아이폰은 오래 열지 않으면 저장된 내용이 지워질 수 있어요. 홈 화면에 추가해서 쓰고, 여행 전에 한 번 내보내 두세요.")),
+    h("div", { class: "form" },
+      h("p", { class: "hint" }, `여행 ${state.trips.length}개를 파일 하나로 저장해요.`),
+      h("button", { class: "btn btn-primary", type: "button", onClick: exportBackup }, "내보내기"),
+      h("p", { class: "hint" }, "백업 파일을 가져오면 지금 있는 여행이 모두 파일 내용으로 바뀌어요."),
+      h("label", { class: "btn btn-secondary file-btn" }, "가져오기", fileInput),
+      error),
+  );
+}
+
 // ---- 시작 ----
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {
+    // 오프라인 보관을 못 해도 앱은 그대로 쓸 수 있다
+  });
+}
 if (!location.hash || location.hash === "#") {
   const last = state.lastTripId && getTrip(state, state.lastTripId);
   location.replace(last ? `#/trip/${last.id}` : "#/");

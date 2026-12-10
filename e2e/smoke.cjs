@@ -131,6 +131,66 @@ async function schedule(page, tag) {
   assert.match(await google.getAttribute("href"), /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/);
 }
 
+// ---- Task 7: 홈 화면 앱, 백업, 오프라인 ----
+const tripNames = (page) => page.locator(".trip-card .trip-card-title > span:first-child").allInnerTexts();
+
+async function homeScreenBackupOffline(page, context, tag) {
+  const manifest = await (await page.request.get(new URL("manifest.webmanifest", BASE).href)).json();
+  assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.name, "여행");
+  for (const size of [180, 192, 512]) {
+    const res = await page.request.get(new URL(`icons/icon-${size}.png`, BASE).href);
+    assert.equal(res.status(), 200, `icon-${size}`);
+    assert.match(res.headers()["content-type"], /image\/png/);
+  }
+  assert.equal(await page.locator('link[rel="manifest"]').count(), 1);
+  assert.equal(await page.locator('link[rel="apple-touch-icon"]').count(), 1);
+  assert.equal(await page.locator('meta[name="apple-mobile-web-app-capable"]').getAttribute("content"), "yes");
+
+  // 백업 내보내기
+  await page.goto(new URL("#/", BASE).href);
+  await page.getByRole("link", { name: "백업" }).click();
+  await page.waitForURL(/#\/backup$/);
+  await seen(page, "홈 화면에 추가해서 쓰고");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "내보내기" }).click(),
+  ]);
+  assert.match(download.suggestedFilename(), /^travel-backup-\d{4}-\d{2}-\d{2}\.json$/);
+  const backupPath = path.join(SHOTS, `${tag}-backup.json`);
+  await download.saveAs(backupPath);
+
+  // 엉뚱한 파일은 거절하고 지금 데이터는 그대로
+  await page.locator("#import-file").setInputFiles({ name: "bad.json", mimeType: "application/json", buffer: Buffer.from("hello") });
+  await seen(page, "여행 앱 백업 파일이 아니에요");
+  await page.goto(new URL("#/", BASE).href);
+  await page.locator(".trip-card").first().waitFor();
+  assert.deepEqual((await tripNames(page)).sort(), ["강릉 1박", "오사카"]);
+
+  // 여행 하나를 지운 뒤 백업을 가져오면 되돌아온다
+  await page.locator(".trip-card", { hasText: "오사카" }).click();
+  await page.getByRole("link", { name: "수정" }).click();
+  await page.getByRole("button", { name: "여행 삭제" }).click();
+  await page.waitForURL(/#\/$/);
+  await page.locator(".trip-card").first().waitFor();
+  assert.deepEqual(await tripNames(page), ["강릉 1박"]);
+  await page.getByRole("link", { name: "백업" }).click();
+  await page.locator("#import-file").setInputFiles(backupPath);
+  await page.waitForURL(/#\/$/);
+  await page.locator(".trip-card", { hasText: "오사카" }).waitFor();
+  assert.deepEqual((await tripNames(page)).sort(), ["강릉 1박", "오사카"]);
+
+  // 데이터 없이도 열린다
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await page.reload();
+  await page.locator(".trip-card").first().waitFor();
+  await context.setOffline(true);
+  await page.reload();
+  await page.locator(".trip-card", { hasText: "강릉 1박" }).waitFor();
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-offline.png`) });
+  await context.setOffline(false);
+}
+
 async function run(deviceName, tag) {
   const browser = await chromium.launch();
   const context = await browser.newContext({ ...devices[deviceName], acceptDownloads: true });
@@ -142,6 +202,7 @@ async function run(deviceName, tag) {
   try {
     await listAndTripForm(page, tag);
     await schedule(page, tag);
+    await homeScreenBackupOffline(page, context, tag);
     assert.deepEqual(errors, [], "페이지 오류");
     console.log(`PASS ${deviceName}`);
   } finally {
