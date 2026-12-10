@@ -223,6 +223,15 @@ async function assertTapTargets(page, selector = TAP_TARGETS) {
   assert.deepEqual(small, [], `44px보다 작은 버튼: ${JSON.stringify(small)}`);
 }
 
+// 아이폰은 글자가 16px보다 작은 입력 칸을 누르면 화면을 확대한다
+const TEXT_INPUTS = (scope) => `${scope} input:not([type=radio]):not([type=checkbox]), ${scope} textarea`;
+async function assertInputFont(page, selector) {
+  const small = await page.$$eval(selector, (els) => els
+    .map((el) => ({ what: el.id || el.type, size: parseFloat(getComputedStyle(el).fontSize) }))
+    .filter((r) => r.size < 16));
+  assert.deepEqual(small, [], `16px보다 작은 입력 칸: ${JSON.stringify(small)}`);
+}
+
 async function blockedStorage(page, context) {
   await context.addInitScript(() => {
     Object.defineProperty(window, "localStorage", {
@@ -505,6 +514,13 @@ async function mapFallbacks(page, context, tag) {
   await sheet.getByRole("button", { name: "저장" }).click();
   await card(page, "캐널시티 하카타").locator(".tl-memo", { hasText: "지도 없이 고친 메모" }).waitFor();
   assert.equal(await card(page, "캐널시티 하카타").locator(".tl-num").count(), 1);
+  // 여행 설정의 여행지 칸도 고를 수 없다는 안내만 보여 준다
+  await page.goto(new URL("#/trip/t4/edit", BASE).href);
+  await page.locator(".seg", { hasText: "해외" }).waitFor();
+  await page.locator(".dest-field", { hasText: "인터넷이 연결되면 여행지를 고를 수 있어요." }).waitFor();
+  assert.equal(await page.locator("#place-q").count(), 0);
+  await page.goto(new URL("#/trip/t3", BASE).href);
+  await seen(page, "지도를 불러오지 못했어요");
   await page.evaluate(() => { window.__fakeMaps.fail = null; });
   await page.getByRole("button", { name: "다시 시도" }).click();
   await page.locator(".map-area .fake-pin").first().waitFor();
@@ -550,6 +566,8 @@ async function placeSearchFlow(page, context, tag) {
 
   // 검색: 후보가 목록과 작은 지도 핀(점선 없이)으로 나오고, 여행지 근처부터 찾는다
   await addButton.click();
+  await sheet.locator("#place-q").waitFor();
+  await assertInputFont(page, TEXT_INPUTS("dialog[open]"));
   await searchFor(sheet, "하카타역");
   await sheet.locator(".place-result").nth(2).waitFor();
   assert.equal(await sheet.locator("ul.place-results > li > button.place-result").count(), 3);
@@ -633,6 +651,73 @@ async function placeSearchFlow(page, context, tag) {
   assert.equal(await page.evaluate(() => window.__fakeMaps.created), 2);
 }
 
+// ---- 여행 설정의 여행지 (가짜 지도) ----
+async function tripDestination(page, context, tag) {
+  await seed(context, mapTrips());
+  await page.goto(new URL("#/new", BASE).href);
+  const dest = page.locator("fieldset.dest-field");
+  const save = page.getByRole("button", { name: "저장", exact: true });
+
+  // 해외를 골랐을 때만 여행지 칸이 보인다
+  await page.locator("#trip-name").fill("후쿠오카 가족여행");
+  await page.locator("#trip-start").fill("2026-12-14");
+  await page.locator("#trip-end").fill("2026-12-16");
+  assert.equal(await dest.isVisible(), false);
+  await page.locator(".seg", { hasText: "해외" }).click();
+  await dest.waitFor();
+  await assertInputFont(page, TEXT_INPUTS(".form"));
+  assert.equal(await dest.locator("legend").innerText(), "여행지 (선택)");
+  assert.match(await dest.innerText(), /지도를 처음 열 위치예요\. 장소를 검색할 때도 이 근처부터 찾아요\./);
+
+  // 도시를 검색해 고른다. 이때 지도를 처음 불러와도 적어 둔 이름은 그대로다
+  await searchFor(dest, "후쿠오카");
+  await dest.locator(".place-result").first().click();
+  await dest.locator(".pinned-place", { hasText: "후쿠오카시" }).waitFor();
+  assert.equal(await page.locator("#trip-name").inputValue(), "후쿠오카 가족여행");
+  await assertTapTargets(page, ".dest-field .pinned-place button");
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-dest.png`) });
+  await save.click();
+
+  // 일정 화면의 지도는 여행지에서 열리고, 장소 검색도 그 근처부터 찾는다
+  await page.waitForURL(/#\/trip\/[\w-]+$/);
+  await page.waitForFunction((c) => document.querySelector(".map-area [data-center]")?.dataset.center === c,
+    `${FUKUOKA_CITY.lat},${FUKUOKA_CITY.lng}`);
+  const sheet = page.locator("dialog[open]");
+  await page.getByRole("button", { name: "일정 추가", exact: true }).click();
+  await searchFor(sheet, "하카타역");
+  await sheet.locator(".place-result").first().waitFor();
+  const bias = await page.evaluate(() => window.__fakeMaps.searches.at(-1).bias);
+  assert.ok(Math.abs(bias.center.lat - FUKUOKA_CITY.lat) < 1e-6 && Math.abs(bias.center.lng - FUKUOKA_CITY.lng) < 1e-6,
+    JSON.stringify(bias));
+  await sheet.getByRole("button", { name: "취소" }).click();
+
+  // 30일 지난 좌표를 뒤에서 받아 저장해도, 고치던 여행 설정은 다시 그려지지 않는다
+  await page.evaluate(() => {
+    window.__fakeMaps.holdDetails = new Promise((resolve) => { window.__releaseDetails = resolve; });
+  });
+  await page.goto(new URL("#/trip/t3", BASE).href);
+  await page.waitForFunction(() => window.__fakeMaps.details.length === 1);
+  await page.getByRole("link", { name: "여행 설정" }).click();
+  await page.locator("#trip-name").fill("후쿠오카 지도 2");
+  await page.evaluate(() => window.__releaseDetails());
+  await page.waitForFunction(() => {
+    const saved = JSON.parse(localStorage.getItem("travel-app:v1"));
+    const a1 = saved.trips.find((t) => t.id === "t3").days["2026-12-14"].items.find((i) => i.id === "a1");
+    return a1.pin.fetchedAt.slice(0, 10) === new Date().toISOString().slice(0, 10);
+  });
+  assert.equal(await page.locator("#trip-name").inputValue(), "후쿠오카 지도 2");
+
+  // 국내로 바꾸면 여행지 칸이 숨고, 저장하면 여행지가 지워진다
+  await dest.locator(".pinned-place", { hasText: "후쿠오카시" }).waitFor();
+  await page.locator(".seg", { hasText: "국내" }).click();
+  assert.equal(await dest.isVisible(), false);
+  await save.click();
+  await page.waitForURL(/#\/trip\/t3$/);
+  const t3 = await page.evaluate(() => JSON.parse(localStorage.getItem("travel-app:v1")).trips.find((t) => t.id === "t3"));
+  assert.equal(t3.dest, null);
+  assert.equal(t3.name, "후쿠오카 지도 2");
+}
+
 async function mainFlow(page, context, tag) {
   await listAndTripForm(page, tag);
   await schedule(page, tag);
@@ -645,6 +730,7 @@ const SCENARIOS = [
   ["지도", mapPanel, { fakeMaps: true }],
   ["지도가 없을 때", mapFallbacks, { fakeMaps: true }],
   ["장소 검색", placeSearchFlow, { fakeMaps: true }],
+  ["여행지", tripDestination, { fakeMaps: true }],
   ["저장이 막힌 브라우저", blockedStorage],
   ["저장 실패 알림", saveFailureBanner],
 ];

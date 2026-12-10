@@ -1,6 +1,7 @@
 // 화면 테스트용 가짜 지도. js/maps/google.js와 같은 함수를 내보낸다(구글에 접속하지 않는다).
 // 시험은 window.__fakeMaps.fail = null | "error" | "auth"로 실패를 고르고,
 // 기록(created: 만든 지도 수, searches: [{ query, bias }], details: [placeId])을 읽는다.
+// holdDetails에 약속을 넣으면 placeDetails가 그 약속이 끝날 때까지 기다린다(받는 중인 때를 시험하려고).
 const log = (window.__fakeMaps ??= {});
 log.fail ??= null;
 log.created ??= 0;
@@ -88,7 +89,7 @@ export async function searchPlaces(query, bias) {
 
 export async function placeDetails(placeId) {
   log.details.push(placeId);
-  await Promise.resolve();
+  await (log.holdDetails ?? Promise.resolve());
   const found = Object.values(PLACES).flat().find((p) => p.placeId === placeId);
   if (!found) throw fail("error");
   return structuredClone(found);

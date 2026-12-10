@@ -55,6 +55,11 @@ function banners() {
 
 let afterRender = []; // 화면을 바꾼 뒤에 할 일(지도처럼 화면에 붙은 뒤라야 되는 것)
 
+/** 뒤에서 바뀐 것(지도 상태, 30일 갱신)은 일정 화면에만 보인다. 여행 설정을 다시 그리면 적던 내용이 지워지므로 그때는 그리지 않는다 */
+function renderIfTripView() {
+  if (parseRoute().name === "trip") render();
+}
+
 function render({ resetScroll = false } = {}) {
   // 지도 판의 목록은 판 안에서 스크롤되므로, 다시 그려도 보던 자리를 지킨다
   const keepSheetScroll = resetScroll ? 0 : app.querySelector(".sheet-scroll")?.scrollTop ?? 0;
@@ -108,10 +113,58 @@ function listView() {
 }
 
 // ---- 여행 설정 (새 여행 / 수정) ----
+/** 장소 검색을 쓸 수 없을 때: 인터넷이 없거나, 지도를 불러오지 못했거나, 키에 문제가 있을 때 */
+function searchBlocked() {
+  return navigator.onLine === false || ["offline", "error", "auth"].includes(mapsStatus());
+}
+
+/** 여행지(해외만): 지도를 처음 열 위치이자 장소 검색의 기준. changed()는 이 칸을 고쳤는지 */
+function destEditor(dest) {
+  let current = dest ? { ...dest } : null;
+  let changed = false;
+  const body = h("div", { class: "place-editor" });
+  const set = (next) => {
+    current = next;
+    changed = true;
+    show();
+  };
+
+  function show(searching = false) {
+    const canSearch = !searchBlocked();
+    if (current && !searching) {
+      body.replaceChildren(h("div", { class: "pinned-place" },
+        h("span", { class: "pinned-icon", "aria-hidden": "true" }, "📍"),
+        h("div", { class: "pinned-text" }, h("div", { class: "pinned-name" }, current.name)),
+        canSearch && h("button", { class: "text-btn", type: "button", onClick: () => show(true) }, "바꾸기"),
+        h("button", { class: "text-btn", type: "button", onClick: () => set(null) }, "지우기")));
+    } else if (!canSearch) {
+      body.replaceChildren(h("p", { class: "hint" }, "인터넷이 연결되면 여행지를 고를 수 있어요."));
+    } else {
+      body.replaceChildren(placeSearch({
+        // 칸 제목 "여행지 (선택)"이 바로 위에 있으니 검색 칸 이름은 화면 읽기 프로그램에만
+        label: "여행지 검색", labelClass: "visually-hidden", placeholder: "도시 이름 (예: 후쿠오카)",
+        onPick: (place) => set(destFromPlace(place, new Date())),
+      }));
+    }
+  }
+  show();
+
+  return {
+    el: h("fieldset", { class: "field dest-field" },
+      h("legend", {}, "여행지 (선택)"),
+      body,
+      h("p", { class: "hint" }, "지도를 처음 열 위치예요. 장소를 검색할 때도 이 근처부터 찾아요.")),
+    value: () => current,
+    changed: () => changed,
+  };
+}
+
 function tripForm(trip) {
   const error = h("p", { class: "form-error", role: "alert" });
   const radio = (value, label) => h("label", { class: "seg" },
     h("input", { type: "radio", name: "region", value, checked: trip?.region === value }), h("span", {}, label));
+  const destPart = destEditor(trip?.dest ?? null);
+  destPart.el.hidden = trip?.region !== "overseas";
 
   const form = h("form", { class: "form", novalidate: true },
     h("label", { class: "field" }, "여행 이름",
@@ -123,9 +176,15 @@ function tripForm(trip) {
     h("fieldset", { class: "field" }, h("legend", {}, "국내 / 해외"),
       h("div", { class: "segmented" }, radio("domestic", "국내"), radio("overseas", "해외")),
       h("p", { class: "hint" }, "국내 여행은 네이버 지도, 해외 여행은 구글 지도로 장소를 열어요.")),
+    destPart.el,
     error,
     h("button", { class: "btn btn-primary", type: "submit" }, "저장"),
   );
+
+  // 국내·해외를 바꾸면 여행지 칸을 바로 보이거나 숨긴다(국내로 저장하면 여행지는 지워진다)
+  form.addEventListener("change", (e) => {
+    if (e.target.name === "region") destPart.el.hidden = e.target.value !== "overseas";
+  });
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -134,6 +193,8 @@ function tripForm(trip) {
       start: form.querySelector("#trip-start").value,
       end: form.querySelector("#trip-end").value,
       region: form.querySelector("input[name=region]:checked")?.value ?? "",
+      // 여행지를 고치지 않았으면 넘기지 않는다: 지금 값을 그대로 두고, 뒤에서 30일 갱신한 값을 덮어쓰지 않는다
+      ...(destPart.changed() && { dest: destPart.value() }),
     };
     const problem = validateTrip(values);
     if (problem) {
@@ -440,7 +501,10 @@ async function refreshStale(tripId) {
       next = setPin(next, tripId, entry.date, entry.itemId, pinFromPlace(place, now));
     }
   }
-  if (next !== state) commit(next);
+  if (next === state) return;
+  state = next;
+  saveFailed = !save(storage, state);
+  renderIfTripView();
 }
 
 function tripView(trip, route) {
@@ -534,7 +598,7 @@ function mainViewport() {
  * 검색을 쓸 수 없으면(인터넷 없음·불러오기 실패·키 문제) 1차 글자 칸을 쓰고, 이미 고정한 장소는 그대로 둔다.
  */
 function placeEditor(trip, date, item, titleInput) {
-  const canSearch = !["offline", "error", "auth"].includes(mapsStatus());
+  const canSearch = !searchBlocked();
   let pin = item?.pin ? { ...item.pin } : null;
   let typed = pin ? "" : item?.place ?? ""; // 1차처럼 글자로만 적은 장소
   let autoTitle = pin && item.title === pin.name ? pin.name : null; // 장소 이름으로 채운 제목
@@ -729,5 +793,5 @@ window.addEventListener("hashchange", () => {
   editMode = false;
   render({ resetScroll: true });
 });
-onMapsChange(() => render());
+onMapsChange(renderIfTripView);
 render({ resetScroll: true });

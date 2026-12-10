@@ -26,10 +26,11 @@ export function miniMapBox(points, onTap) {
   return box;
 }
 
-export function placeSearch({ initialQuery = "", getBias, onPick }) {
+export function placeSearch({
+  initialQuery = "", getBias, onPick, label = "장소 검색", labelClass = "field-label", placeholder = "가게·역·관광지 이름",
+}) {
   const input = h("input", {
-    id: "place-q", type: "search", enterkeyhint: "search", value: initialQuery, autocomplete: "off",
-    placeholder: "가게·역·관광지 이름",
+    id: "place-q", type: "search", enterkeyhint: "search", value: initialQuery, autocomplete: "off", placeholder,
   });
   const status = h("p", { class: "search-status", role: "status" });
   const mapSlot = h("div", { class: "mini-map-slot" });
@@ -86,7 +87,7 @@ export function placeSearch({ initialQuery = "", getBias, onPick }) {
 
   if (initialQuery.trim()) queueMicrotask(run);
   return h("div", { class: "place-search" },
-    h("label", { class: "field-label", for: "place-q" }, "장소 검색"),
+    h("label", { class: labelClass, for: "place-q" }, label),
     h("div", { class: "search-row" },
       input,
       h("button", { class: "btn btn-secondary search-btn", type: "button", onClick: run }, "검색")),

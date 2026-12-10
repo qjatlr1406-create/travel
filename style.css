@@ -15,6 +15,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* display를 정한 칸(.field 등)도 hidden이면 숨긴다 */
 
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 
@@ -90,7 +91,7 @@ a { color: inherit; text-decoration: none; }
 .row { display: flex; gap: 10px; }
 .row .field { flex: 1; }
 .field input[type=text], .field input[type=date], .field input[type=time], .field textarea, .field select {
-  font: inherit; color: var(--text); font-weight: 400;
+  font: inherit; font-size: 16px; color: var(--text); font-weight: 400; /* 16px보다 작으면 아이폰이 누를 때 확대한다 */
   min-height: var(--tap); padding: 10px 12px; width: 100%;
   border: 1px solid var(--line); border-radius: 10px; background: var(--card);
   -webkit-appearance: none; appearance: none;
@@ -308,14 +309,16 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
 
 /* ---- 장소 검색과 고정 (일정 시트, 해외) ---- */
 .place-editor, .place-search { display: flex; flex-direction: column; gap: 8px; }
+.place-editor { font-size: 16px; font-weight: 400; color: var(--text); } /* 여행 설정의 .field 안에서도 시트와 같은 글자 */
 .field-label { font-size: 14px; color: var(--muted); font-weight: 600; }
 .search-row { display: flex; gap: 8px; }
 .search-row input {
-  flex: 1; min-width: 0; min-height: var(--tap); padding: 10px 12px; font: inherit; color: var(--text);
+  flex: 1; min-width: 0; min-height: var(--tap); padding: 10px 12px; font: inherit; font-size: 16px; color: var(--text);
   border: 1px solid var(--line); border-radius: 10px; background: var(--card); -webkit-appearance: none; appearance: none;
 }
 .search-btn { width: auto; flex: none; }
 .search-status { margin: 0; min-height: 1.2em; font-size: 13px; color: var(--muted); }
+.mini-map-slot:empty, .place-results:empty { display: none; } /* 검색 전에는 빈 칸만큼 띄우지 않는다 */
 .mini-map-box { height: 180px; border-radius: 12px; overflow: hidden; background: #eef1ee; }
 .mini-map { width: 100%; height: 100%; }
 .place-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
