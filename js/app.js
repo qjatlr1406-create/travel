@@ -9,11 +9,12 @@ import {
 import { load, save, openStorage } from "./storage.js";
 import {
   numberPins, distanceMeters, formatDistance, googlePlaceUrl, googleDirectionsUrl, GROUP_COLORS,
-  pinFromPlace, destFromPlace,
+  pinFromPlace, destFromPlace, searchBias,
 } from "./route.js";
 import { h, icon, openSheet } from "./ui.js";
 import { mapsStatus, ensureMaps, retryMaps, onMapsChange, mainMap } from "./mapPanel.js";
 import { placeDetails } from "./maps/google.js";
+import { placeSearch, miniMapBox, metaOf } from "./placeSearch.js";
 
 const app = document.getElementById("app");
 
@@ -515,20 +516,103 @@ function tripView(trip, route) {
 }
 
 // ---- 일정 추가·수정 시트 ----
+/** 1차의 '장소 (선택)' 글자 칸: 국내 여행, 그리고 해외에서 검색을 쓸 수 없을 때 */
+function placeTextField(trip, value) {
+  return h("label", { class: "field" }, "장소 (선택)",
+    h("input", { id: "item-place", type: "text", value, autocomplete: "off", placeholder: "가게 이름이나 주소" }),
+    h("span", { class: "hint" }, `${mapLabel(trip.region)}에서 이 이름으로 찾아요.`));
+}
+
+/** 큰 지도에 지금 보이는 범위(큰 지도가 이 화면에 떠 있을 때만). 장소 검색이 이 근처부터 찾는다. */
+function mainViewport() {
+  const made = mainMap.peek();
+  return made && mapsStatus() === "ready" && document.contains(made.el) ? made.handle.getViewport() : null;
+}
+
+/**
+ * 해외 일정의 장소: 검색해서 고정하고, [바꾸기]·[지우기]한다. 저장을 누르기 전에는 시트 안에서만 바뀐다.
+ * 검색을 쓸 수 없으면(인터넷 없음·불러오기 실패·키 문제) 1차 글자 칸을 쓰고, 이미 고정한 장소는 그대로 둔다.
+ */
+function placeEditor(trip, date, item, titleInput) {
+  const canSearch = !["offline", "error", "auth"].includes(mapsStatus());
+  let pin = item?.pin ? { ...item.pin } : null;
+  let typed = pin ? "" : item?.place ?? ""; // 1차처럼 글자로만 적은 장소
+  let autoTitle = pin && item.title === pin.name ? pin.name : null; // 장소 이름으로 채운 제목
+  let mode = null;
+  const el = h("div", { class: "place-editor" });
+
+  const onPick = (place) => {
+    pin = pinFromPlace(place, new Date());
+    typed = "";
+    // 제목이 비어 있거나 앞서 장소 이름으로 채운 그대로면 새 이름으로 바꾼다
+    const title = titleInput.value.trim();
+    if (!title || title === autoTitle) {
+      titleInput.value = place.name;
+      autoTitle = place.name;
+    }
+    show();
+  };
+  const clear = () => {
+    pin = null;
+    typed = "";
+    show();
+  };
+
+  function show(next = pin ? "pinned" : !canSearch ? "field" : typed ? "typed" : "search", query = "") {
+    mode = next;
+    if (next === "pinned") {
+      el.replaceChildren(
+        h("div", { class: "pinned-place" },
+          h("span", { class: "pinned-icon", "aria-hidden": "true" }, "📍"),
+          h("div", { class: "pinned-text" },
+            h("div", { class: "pinned-name" }, pin.name),
+            metaOf(pin) && h("div", { class: "pinned-meta" }, metaOf(pin))),
+          canSearch && h("button", { class: "text-btn", type: "button", onClick: () => show("search") }, "바꾸기"),
+          h("button", { class: "text-btn", type: "button", onClick: clear }, "지우기")),
+        canSearch && miniMapBox([{ id: pin.placeId, n: 1, lat: pin.lat, lng: pin.lng, group: pin.group }]));
+    } else if (next === "typed") {
+      el.replaceChildren(h("div", { class: "typed-place" },
+        h("div", { class: "pinned-text" }, `장소: ${typed}`),
+        h("button", { class: "text-btn", type: "button", onClick: () => show("search", typed) }, "위치 고정"),
+        h("button", { class: "text-btn", type: "button", onClick: clear }, "지우기")));
+    } else if (next === "field") {
+      el.replaceChildren(placeTextField(trip, typed));
+    } else {
+      el.replaceChildren(placeSearch({
+        initialQuery: query, onPick,
+        getBias: () => searchBias(trip, trip.days[date]?.items ?? [], mainViewport()),
+      }));
+    }
+  }
+  show();
+
+  return {
+    el,
+    /** 저장할 장소. 고정한 장소가 있으면 그 이름이 장소 글자다 */
+    value: () => {
+      if (pin) return { place: pin.name, pin: { ...pin } };
+      if (mode === "field") return { place: el.querySelector("#item-place").value.trim(), pin: null };
+      return { place: typed, pin: null };
+    },
+  };
+}
+
 function itemSheet(trip, date, item) {
   const error = h("p", { class: "form-error", role: "alert" });
   const statusRadio = (value) => h("label", { class: "seg" },
     h("input", { type: "radio", name: "status", value, checked: (item?.status ?? "planned") === value }),
     h("span", {}, STATUS_LABELS[value]));
+  const titleInput = h("input", { id: "item-title", type: "text", value: item?.title ?? "", autocomplete: "off" });
+  // 해외 여행은 장소 검색이 맨 위, 국내 여행은 1차 시트 그대로
+  const placePart = trip.region === "overseas" ? placeEditor(trip, date, item, titleInput) : null;
 
   const body = [
-    h("label", { class: "field" }, "제목", h("input", { id: "item-title", type: "text", value: item?.title ?? "", autocomplete: "off" })),
+    placePart?.el,
+    h("label", { class: "field" }, "제목", titleInput),
     h("label", { class: "field" }, "시간 (선택)", h("input", { id: "item-time", type: "time", value: item?.time ?? "" })),
     h("fieldset", { class: "field" }, h("legend", {}, "상태"),
       h("div", { class: "segmented four" }, Object.keys(STATUS_LABELS).map(statusRadio))),
-    h("label", { class: "field" }, "장소 (선택)",
-      h("input", { id: "item-place", type: "text", value: item?.place ?? "", autocomplete: "off", placeholder: "가게 이름이나 주소" }),
-      h("span", { class: "hint" }, `${mapLabel(trip.region)}에서 이 이름으로 찾아요.`)),
+    !placePart && placeTextField(trip, item?.place ?? ""),
     h("label", { class: "field" }, "메모 (선택)", h("textarea", { id: "item-memo", value: item?.memo ?? "" })),
     error,
   ];
@@ -541,7 +625,7 @@ function itemSheet(trip, date, item) {
       title: form.querySelector("#item-title").value.trim(),
       time: form.querySelector("#item-time").value,
       status: form.querySelector("input[name=status]:checked")?.value ?? "planned",
-      place: form.querySelector("#item-place").value.trim(),
+      ...(placePart ? placePart.value() : { place: form.querySelector("#item-place").value.trim() }),
       memo: form.querySelector("#item-memo").value,
     };
     if (!fields.title) {

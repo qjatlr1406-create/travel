@@ -5,7 +5,8 @@ const path = require("node:path");
 const fs = require("node:fs");
 
 const BASE = process.argv[2] || "http://localhost:8123/";
-const ONLY = process.env.ONLY; // 이름에 이 글자가 든 시나리오만 돌린다(고치는 동안 빨리 보려고)
+// 이름에 이 글자가 든 시나리오만 돌린다(쉼표로 여럿). 고치는 동안 빨리 보려고
+const ONLY = process.env.ONLY ? process.env.ONLY.split(",") : null;
 const SHOTS = path.join(__dirname, "shots");
 fs.mkdirSync(SHOTS, { recursive: true });
 
@@ -140,9 +141,8 @@ async function schedule(page, tag) {
   await page.getByRole("button", { name: "새 여행" }).click();
   await fillTrip(page, { name: "오사카", start: "2026-12-20", end: "2026-12-23", region: "overseas" });
   await page.waitForURL(/#\/trip\/[\w-]+/);
-  await addItem(page, { title: "오사카성", place: "오사카성" });
-  const google = card(page, "오사카성").getByRole("link", { name: "구글 지도에서 열기" });
-  assert.match(await google.getAttribute("href"), /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/);
+  await seen(page, "여행지를 정하거나 장소를 추가하면 지도가 보여요");
+  await addItem(page, { title: "오사카성" });
 }
 
 // ---- Task 7: 홈 화면 앱, 백업, 오프라인 ----
@@ -211,8 +211,8 @@ const TAP_TARGETS = [
   ".trip-top a", ".day-bar a", ".day-bar button",
 ].join(", ");
 
-async function assertTapTargets(page) {
-  const small = await page.$$eval(TAP_TARGETS, (els) =>
+async function assertTapTargets(page, selector = TAP_TARGETS) {
+  const small = await page.$$eval(selector, (els) =>
     els
       .map((el) => el.closest("label") ?? el)
       .map((el) => {
@@ -220,7 +220,7 @@ async function assertTapTargets(page) {
         return { what: el.className || el.tagName, w: Math.round(r.width), h: Math.round(r.height) };
       })
       .filter((r) => r.w < 44 || r.h < 44));
-  assert.deepEqual(small, [], "44px보다 작은 버튼");
+  assert.deepEqual(small, [], `44px보다 작은 버튼: ${JSON.stringify(small)}`);
 }
 
 async function blockedStorage(page, context) {
@@ -493,6 +493,18 @@ async function mapFallbacks(page, context, tag) {
   assert.equal(await page.locator(".trip-view.has-map").count(), 0);
   await assertTapTargets(page);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-map-failed.png`) });
+  const sheet = page.locator("dialog[open]");
+  await page.getByRole("button", { name: "일정 추가", exact: true }).click();
+  await sheet.locator("#item-place").waitFor();
+  assert.equal(await sheet.locator("#place-q").count(), 0);
+  await sheet.getByRole("button", { name: "취소" }).click();
+  await card(page, "캐널시티 하카타").locator(".tl-title").click();
+  await sheet.locator(".pinned-place").waitFor();
+  assert.equal(await sheet.getByRole("button", { name: "바꾸기" }).count(), 0);
+  await sheet.locator("#item-memo").fill("지도 없이 고친 메모");
+  await sheet.getByRole("button", { name: "저장" }).click();
+  await card(page, "캐널시티 하카타").locator(".tl-memo", { hasText: "지도 없이 고친 메모" }).waitFor();
+  assert.equal(await card(page, "캐널시티 하카타").locator(".tl-num").count(), 1);
   await page.evaluate(() => { window.__fakeMaps.fail = null; });
   await page.getByRole("button", { name: "다시 시도" }).click();
   await page.locator(".map-area .fake-pin").first().waitFor();
@@ -502,6 +514,123 @@ async function mapFallbacks(page, context, tag) {
   await page.reload();
   await seen(page, "지도 키에 문제가 있어요");
   await card(page, "캐널시티 하카타").waitFor();
+}
+
+// ---- 일정 시트의 장소 검색 (가짜 지도) ----
+// t5: 여행지 후쿠오카, Day 1에 1차처럼 글자로만 적은 장소 하나, Day 2는 비어 있다
+function searchTrip() {
+  const fresh = new Date().toISOString();
+  return {
+    version: 2,
+    lastTripId: null,
+    trips: [{
+      id: "t5", name: "후쿠오카 여행", start: "2026-12-14", end: "2026-12-15", region: "overseas",
+      dest: { provider: "google", ...FUKUOKA_CITY, fetchedAt: fresh },
+      days: {
+        "2026-12-14": { notice: "", items: [
+          { id: "v1", time: "", title: "캐널시티 구경", status: "planned", memo: "", place: "캐널시티", done: false, pin: null },
+        ] },
+      },
+    }],
+  };
+}
+
+async function searchFor(sheet, query, how = "button") {
+  await sheet.locator("#place-q").fill(query);
+  if (how === "enter") await sheet.locator("#place-q").press("Enter");
+  else await sheet.getByRole("button", { name: "검색", exact: true }).click();
+}
+
+async function placeSearchFlow(page, context, tag) {
+  await seed(context, searchTrip());
+  await page.goto(new URL("#/trip/t5?day=2026-12-15", BASE).href);
+  await page.waitForFunction(() => document.querySelector(".map-area [data-center]")); // 큰 지도가 여행지를 보여 준 뒤
+  const sheet = page.locator("dialog[open]");
+  const addButton = page.getByRole("button", { name: "일정 추가", exact: true });
+
+  // 검색: 후보가 목록과 작은 지도 핀(점선 없이)으로 나오고, 여행지 근처부터 찾는다
+  await addButton.click();
+  await searchFor(sheet, "하카타역");
+  await sheet.locator(".place-result").nth(2).waitFor();
+  assert.equal(await sheet.locator("ul.place-results > li > button.place-result").count(), 3);
+  await sheet.locator(".mini-map-box .fake-pin").nth(2).waitFor({ timeout: 5000 }); // 칸 크기가 정해진 뒤에 그린다
+  assert.equal(await sheet.locator(".mini-map-box .fake-pin").count(), 3);
+  assert.equal(await sheet.locator(".mini-map-box .fake-map").getAttribute("data-line"), "off");
+  assert.match(await sheet.locator(".place-search").innerText(), /Google 지도/);
+  const bias = await page.evaluate(() => window.__fakeMaps.searches[0].bias);
+  assert.ok(Math.abs(bias.center.lat - FUKUOKA_CITY.lat) < 1e-6 && Math.abs(bias.center.lng - FUKUOKA_CITY.lng) < 1e-6,
+    JSON.stringify(bias));
+  await assertTapTargets(page, "dialog[open] .search-row button, dialog[open] .place-result"); // 지도 핀은 Task 5의 .map-pin 규칙
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-search.png`) });
+
+  // 첫 후보를 고르면 고정되고, 빈 제목은 장소 이름으로 채워진다
+  await sheet.locator(".place-result").first().click();
+  const pinned = sheet.locator(".pinned-place");
+  await pinned.waitFor();
+  assert.match(await pinned.innerText(), /하카타역/);
+  assert.match(await pinned.innerText(), /기차역 · 하카타구/);
+  assert.equal(await sheet.locator("#item-title").inputValue(), "하카타역");
+  await sheet.locator(".mini-map-box .fake-pin").first().waitFor();
+  assert.equal(await sheet.locator(".mini-map-box .fake-pin").count(), 1);
+  await assertTapTargets(page, "dialog[open] .pinned-place button");
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-pinned.png`) });
+  await sheet.getByRole("button", { name: "저장" }).click();
+  const hakata = card(page, "하카타역");
+  await hakata.waitFor();
+  assert.equal(await hakata.locator(".tl-num").innerText(), "1");
+  assert.equal(await hakata.locator(".tl-meta").innerText(), "기차역 · 하카타구");
+
+  // 찾는 곳이 없을 때(키보드의 검색 키로도 찾고, 시트는 닫히지 않는다), 검색이 실패할 때
+  await addButton.click();
+  await searchFor(sheet, "없는곳", "enter");
+  await sheet.getByText("찾는 장소가 없어요. 다른 이름으로 검색해 보세요.").waitFor();
+  await searchFor(sheet, "오류");
+  await sheet.getByText("검색하지 못했어요. 인터넷 연결을 확인해 주세요.").waitFor();
+  await sheet.getByRole("button", { name: "취소" }).click();
+
+  // 취소하면 아무것도 바뀌지 않는다
+  await hakata.locator(".tl-title").click();
+  await sheet.getByRole("button", { name: "지우기" }).click();
+  await sheet.getByRole("button", { name: "취소" }).click();
+  assert.equal(await hakata.locator(".tl-num").count(), 1);
+
+  // [바꾸기]: 자동으로 채운 제목은 새 장소 이름으로 바뀐다
+  await hakata.locator(".tl-title").click();
+  await sheet.getByRole("button", { name: "바꾸기" }).click();
+  await searchFor(sheet, "캐널시티");
+  await sheet.locator(".place-result").first().click();
+  await sheet.locator(".pinned-place").waitFor();
+  assert.equal(await sheet.locator("#item-title").inputValue(), "캐널시티 하카타");
+  // 손으로 고친 제목은 그대로 둔다
+  await sheet.locator("#item-title").fill("쇼핑");
+  await sheet.getByRole("button", { name: "바꾸기" }).click();
+  await searchFor(sheet, "이치란");
+  await sheet.locator(".place-result").first().click();
+  await sheet.locator(".pinned-place").waitFor();
+  assert.equal(await sheet.locator("#item-title").inputValue(), "쇼핑");
+  await sheet.getByRole("button", { name: "저장" }).click();
+  const shopping = card(page, "쇼핑");
+  await shopping.waitFor();
+  assert.equal(await shopping.locator(".tl-meta").innerText(), "라멘 전문점 · 하카타구");
+
+  // [지우기] 뒤 저장하면 점이 되고 [지도]가 없다
+  await shopping.locator(".tl-title").click();
+  await sheet.getByRole("button", { name: "지우기" }).click();
+  await sheet.getByRole("button", { name: "저장" }).click();
+  await shopping.locator(".tl-dot").waitFor();
+  assert.equal(await shopping.locator(".map-btn").count(), 0);
+
+  // 1차에서 글자로만 적은 장소: "장소: 캐널시티" [위치 고정] → 그 글자로 검색
+  await page.locator(".day-pill", { hasText: "Day 1" }).click();
+  await card(page, "캐널시티 구경").locator(".tl-title").click();
+  await sheet.getByText("장소: 캐널시티").waitFor();
+  await sheet.getByRole("button", { name: "위치 고정" }).click();
+  await sheet.locator(".place-result").first().waitFor();
+  assert.equal(await page.evaluate(() => window.__fakeMaps.searches.at(-1).query), "캐널시티");
+  await sheet.getByRole("button", { name: "취소" }).click();
+
+  // 큰 지도와 작은 지도, 둘만 만든다
+  assert.equal(await page.evaluate(() => window.__fakeMaps.created), 2);
 }
 
 async function mainFlow(page, context, tag) {
@@ -515,6 +644,7 @@ const SCENARIOS = [
   ["해외 여행 일정", overseasTimeline, { fakeMaps: true }],
   ["지도", mapPanel, { fakeMaps: true }],
   ["지도가 없을 때", mapFallbacks, { fakeMaps: true }],
+  ["장소 검색", placeSearchFlow, { fakeMaps: true }],
   ["저장이 막힌 브라우저", blockedStorage],
   ["저장 실패 알림", saveFailureBanner],
 ];
@@ -535,7 +665,8 @@ async function scenario(browser, deviceName, tag, name, fn, { fakeMaps = false }
     console.log(`PASS ${deviceName} · ${name}`);
     return true;
   } catch (e) {
-    console.log(`FAIL ${deviceName} · ${name}: ${e.message.split("\n").slice(0, 6).join(" | ")}`);
+    const where = e.stack?.split("\n").find((l) => l.includes("smoke.cjs:"))?.match(/smoke\.cjs:(\d+)/)?.[1];
+    console.log(`FAIL ${deviceName} · ${name}${where ? ` (smoke.cjs:${where})` : ""}: ${e.message.split("\n").slice(0, 6).join(" | ")}`);
     return false;
   } finally {
     await context.close();
@@ -548,7 +679,7 @@ async function scenario(browser, deviceName, tag, name, fn, { fakeMaps = false }
   try {
     for (const [deviceName, tag] of DEVICES) {
       for (const [name, fn, opts] of SCENARIOS) {
-        if (ONLY && !name.includes(ONLY)) continue;
+        if (ONLY && !ONLY.some((part) => name.includes(part))) continue;
         ok = (await scenario(browser, deviceName, tag, name, fn, opts)) && ok;
       }
     }

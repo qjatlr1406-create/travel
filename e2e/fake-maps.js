@@ -46,7 +46,8 @@ export function mountMap(el, { onPinTap } = {}) {
   let viewport = null;
   const around = (lat, lng) => ({ north: lat + 0.02, south: lat - 0.02, east: lng + 0.03, west: lng - 0.03 });
   return {
-    showRoute(points) {
+    showRoute(points, { line = true } = {}) {
+      box.dataset.line = line ? "on" : "off";
       box.replaceChildren(...points.map((p) => {
         const pin = document.createElement("button");
         pin.type = "button";

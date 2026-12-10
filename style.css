@@ -306,6 +306,42 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
 .segmented.four .seg { flex: 1 1 calc(50% - 4px); }
 .btn-danger-fill { background: #fde8e8; color: var(--danger); }
 
+/* ---- 장소 검색과 고정 (일정 시트, 해외) ---- */
+.place-editor, .place-search { display: flex; flex-direction: column; gap: 8px; }
+.field-label { font-size: 14px; color: var(--muted); font-weight: 600; }
+.search-row { display: flex; gap: 8px; }
+.search-row input {
+  flex: 1; min-width: 0; min-height: var(--tap); padding: 10px 12px; font: inherit; color: var(--text);
+  border: 1px solid var(--line); border-radius: 10px; background: var(--card); -webkit-appearance: none; appearance: none;
+}
+.search-btn { width: auto; flex: none; }
+.search-status { margin: 0; min-height: 1.2em; font-size: 13px; color: var(--muted); }
+.mini-map-box { height: 180px; border-radius: 12px; overflow: hidden; background: #eef1ee; }
+.mini-map { width: 100%; height: 100%; }
+.place-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.place-result {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: var(--tap); padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.result-n {
+  flex: none; width: 24px; height: 24px; margin-top: 1px; border-radius: 50%; color: #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800;
+}
+.result-text { display: flex; flex-direction: column; min-width: 0; }
+.result-name { font-weight: 700; overflow-wrap: anywhere; }
+.result-meta { font-size: 13px; color: var(--muted); }
+.result-address { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.place-credit { margin: 0; font-size: 12px; color: var(--muted); text-align: right; }
+.pinned-place, .typed-place {
+  display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text);
+}
+.pinned-icon { flex: none; }
+.pinned-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pinned-name { font-weight: 700; }
+.pinned-meta { font-size: 13px; color: var(--muted); }
+
 /* ---- 백업 ---- */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .file-btn { display: flex; align-items: center; justify-content: center; }

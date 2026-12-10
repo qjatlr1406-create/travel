@@ -73,7 +73,7 @@ export function retryMaps() {
 function lazyMap(className) {
   let made = null;
   let onPinTap = null;
-  return (options = {}) => {
+  const get = (options = {}) => {
     if ("onPinTap" in options) onPinTap = options.onPinTap;
     if (!made) {
       const el = document.createElement("div");
@@ -82,6 +82,8 @@ function lazyMap(className) {
     }
     return made;
   };
+  get.peek = () => made; // 만들지 않고 들여다보기(없으면 null)
+  return get;
 }
 
 /** 일정 화면 위쪽의 큰 지도 → { el, handle } */

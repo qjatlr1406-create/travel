@@ -107,7 +107,7 @@ function pinClass() {
 
 const latLng = ({ lat, lng }) => ({ lat, lng });
 
-/** el 안에 지도를 하나 만든다. points = [{ id, n, lat, lng, group }] */
+/** el 안에 지도를 하나 만든다. points = [{ id, n, lat, lng, group }]. 검색 후보처럼 순서가 없는 핀은 { line: false } */
 export function mountMap(el, { onPinTap } = {}) {
   const map = new lib.Map(el, {
     center: { lat: 33.5902, lng: 130.4017 }, zoom: 12,
@@ -122,7 +122,7 @@ export function mountMap(el, { onPinTap } = {}) {
     line = null;
   };
   return {
-    showRoute(points) {
+    showRoute(points, { line: withLine = true } = {}) {
       clear();
       const Pin = pinClass();
       for (const point of points) {
@@ -134,7 +134,7 @@ export function mountMap(el, { onPinTap } = {}) {
         map.setCenter(latLng(points[0]));
         map.setZoom(16);
       } else if (points.length > 1) {
-        line = new lib.Polyline({
+        if (withLine) line = new lib.Polyline({
           map, clickable: false, path: points.map(latLng), strokeOpacity: 0,
           icons: [{
             icon: { path: lib.SymbolPath.CIRCLE, scale: 2, fillColor: "#1d2430", fillOpacity: 0.8, strokeOpacity: 0 },
