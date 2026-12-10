@@ -220,6 +220,72 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
   background: var(--primary); color: #fff; box-shadow: 0 6px 16px rgba(47, 111, 237, .35);
 }
 
+.tl-num:disabled { cursor: default; }
+.tl-item { transition: background-color .3s, box-shadow .3s; }
+/* 지도 핀을 누르면 그 일정을 잠깐 강조 */
+.tl-item.flash { background: #eef4ff; box-shadow: 0 0 0 6px #eef4ff; }
+.tl-item.flash .tl-num-dot, .tl-item.flash .tl-dot::before { box-shadow: 0 0 0 3px #eef4ff; }
+
+/* 지도를 띄울 수 없을 때 한 줄 안내 */
+.map-message {
+  display: flex; align-items: center; gap: 8px; min-height: var(--tap); margin: 10px 0 0; padding: 2px 4px 2px 14px;
+  border-radius: 12px; background: var(--bg); color: var(--muted); font-size: 14px;
+}
+.map-message span { flex: 1; }
+
+/* ---- 지도 판 (해외 여행): 위는 지도, 아래는 끌어 올리는 일정 판 ---- */
+/* 판 높이는 머리줄 아래 높이의 40% / 65% / 100%(app.js SHEET_SHARE와 같다) */
+.trip-view.has-map {
+  --below-top: calc(100% - 60px - env(safe-area-inset-top));
+  position: fixed; inset: 0; z-index: 1; overflow: hidden;
+  max-width: 560px; margin: 0 auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+.has-map .trip-top { position: relative; height: 60px; margin: 0; }
+.has-map .map-area {
+  position: absolute; left: 0; right: 0; top: calc(60px + env(safe-area-inset-top));
+  height: calc(var(--below-top) * .35 + 20px); background: #eef1ee;
+}
+.has-map[data-sheet="low"] .map-area { height: calc(var(--below-top) * .60 + 20px); }
+.main-map { width: 100%; height: 100%; }
+.has-map .sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; flex-direction: column;
+  background: var(--card); border-radius: 20px 20px 0 0; box-shadow: 0 -4px 16px rgba(20, 30, 50, .10);
+  transition: height .25s ease;
+}
+.has-map .sheet-low { height: calc(var(--below-top) * .40); }
+.has-map .sheet-mid { height: calc(var(--below-top) * .65); }
+.has-map .sheet-high { height: var(--below-top); }
+.has-map .sheet.dragging { transition: none; }
+.sheet-handle {
+  flex: none; width: 100%; height: 30px; padding: 0; border: 0; background: none;
+  display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none;
+}
+.sheet-grip { width: 40px; height: 5px; border-radius: 3px; background: #cfd5de; }
+.has-map .day-bar { margin: 0; }
+.sheet-scroll {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding: 0 16px calc(96px + env(safe-area-inset-bottom));
+}
+/* 지도 판에서는 안내 막대가 판 뒤에 가리지 않게 지도 위에 띄운다 */
+.map-layout .banner-warn {
+  position: fixed; z-index: 30; left: 16px; right: 16px; max-width: 528px; margin: 0 auto;
+  top: calc(68px + env(safe-area-inset-top));
+}
+
+/* 구글 지도 위 번호 핀(구글 지도 칸 안에 그린다) */
+.map-pin {
+  position: absolute; transform: translate(-50%, -50%); width: 30px; height: 30px; padding: 0;
+  display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 2.5px solid #fff;
+  color: #fff; font: 800 14px/1 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  box-shadow: 0 2px 6px rgba(20, 30, 50, .35); cursor: pointer;
+}
+.map-pin::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; } /* 누르는 영역 46px */
+.map-pin.focused { width: 40px; height: 40px; font-size: 17px; z-index: 1; box-shadow: 0 3px 10px rgba(20, 30, 50, .45); }
+
+@media (prefers-reduced-motion: reduce) {
+  .has-map .sheet, .tl-item { transition: none; }
+}
+
 .tag { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; }
 .tag-confirmed { background: #e3f5ec; color: #0b7d51; }
 .tag-planned { background: #e7edf9; color: #2353b8; }
@@ -227,13 +293,13 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
 .tag-check { background: #fdeedd; color: #b35a00; }
 
 /* ---- 입력 시트 ---- */
-.sheet {
+.input-sheet {
   margin: auto 0 0; width: 100%; max-width: 100%; max-height: 92vh; overflow: auto;
   border: 0; border-radius: 18px 18px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
   background: var(--bg); color: var(--text);
 }
-.sheet::backdrop { background: rgba(15, 22, 35, .4); }
-.sheet .form { max-width: 560px; margin: 0 auto; }
+.input-sheet::backdrop { background: rgba(15, 22, 35, .4); }
+.input-sheet .form { max-width: 560px; margin: 0 auto; }
 .sheet-title { font-size: 18px; margin: 8px 0 0; }
 .sheet-buttons { display: flex; gap: 8px; }
 .segmented.four { flex-wrap: wrap; }

@@ -4,13 +4,16 @@ import {
   getTrip, validateTrip, createTrip, updateTrip, daysLostByPeriodChange, deleteTrip,
   setLastTrip, sortTrips, isOngoing, defaultDay, STATUS_LABELS,
   addItem, updateItem, deleteItem, moveItem, toggleDone, setNotice, mapUrl, mapLabel,
-  exportJson, importJson, backupFileName,
+  exportJson, importJson, backupFileName, stalePins, setPin, setDest,
 } from "./store.js";
 import { load, save, openStorage } from "./storage.js";
 import {
   numberPins, distanceMeters, formatDistance, googlePlaceUrl, googleDirectionsUrl, GROUP_COLORS,
+  pinFromPlace, destFromPlace,
 } from "./route.js";
 import { h, icon, openSheet } from "./ui.js";
+import { mapsStatus, ensureMaps, retryMaps, onMapsChange, mainMap } from "./mapPanel.js";
+import { placeDetails } from "./maps/google.js";
 
 const app = document.getElementById("app");
 
@@ -49,7 +52,12 @@ function banners() {
   ];
 }
 
+let afterRender = []; // 화면을 바꾼 뒤에 할 일(지도처럼 화면에 붙은 뒤라야 되는 것)
+
 function render({ resetScroll = false } = {}) {
+  // 지도 판의 목록은 판 안에서 스크롤되므로, 다시 그려도 보던 자리를 지킨다
+  const keepSheetScroll = resetScroll ? 0 : app.querySelector(".sheet-scroll")?.scrollTop ?? 0;
+  afterRender = [];
   const route = parseRoute();
   let view;
   if (route.name === "new") view = tripForm(null);
@@ -58,12 +66,16 @@ function render({ resetScroll = false } = {}) {
   else if (route.name === "backup") view = backupView();
   else view = listView();
   app.replaceChildren(...banners().filter(Boolean), view);
+  app.classList.toggle("map-layout", view.classList.contains("has-map"));
   if (resetScroll) window.scrollTo(0, 0);
+  const sheetScroll = app.querySelector(".sheet-scroll");
+  if (sheetScroll) sheetScroll.scrollTop = keepSheetScroll;
   const active = app.querySelector(".day-pill[aria-current=page]");
   if (active) {
     const nav = active.parentElement;
     nav.scrollLeft = active.offsetLeft - nav.clientWidth / 2 + active.clientWidth / 2;
   }
+  for (const fn of afterRender) fn();
 }
 
 // ---- 여행 목록 ----
@@ -184,10 +196,13 @@ function distanceGap(from, to) {
     }, h("span", { class: "dist-pill" }, icon("route", 14), `${dist} · 길찾기`)));
 }
 
-function timelineItem(trip, date, item, n, index, count) {
+function timelineItem(trip, date, item, { n, index, count, mapReady }) {
+  // 번호를 누르면 지도가 그 핀으로 간다(지도가 없으면 누를 수 없다)
   const marker = n
-    ? h("button", { class: "tl-num", type: "button", "aria-label": `지도에서 ${n}번 보기` },
-      h("span", { class: "tl-num-dot", style: `background: ${GROUP_COLORS[item.pin.group]}` }, String(n)))
+    ? h("button", {
+      class: "tl-num", type: "button", "aria-label": `지도에서 ${n}번 보기`, disabled: !mapReady,
+      onClick: () => focusOnMap(item.id),
+    }, h("span", { class: "tl-num-dot", style: `background: ${GROUP_COLORS[item.pin.group]}` }, String(n)))
     : h("span", { class: "tl-dot" });
   const meta = metaLine(item);
   const link = placeLink(trip, item);
@@ -230,17 +245,201 @@ function timelineItem(trip, date, item, n, index, count) {
 }
 
 /** 세로 타임라인: 고정한 장소에만 번호(지도 핀 번호와 같다), 연달아 고정한 장소 사이에 거리 배지 */
-function timeline(trip, date, items) {
+function timeline(trip, date, items, mapReady) {
   const nums = numberPins(items);
   const rows = [];
   let prev = null;
   items.forEach((item, i) => {
     const n = nums[i];
     if (n && prev) rows.push(distanceGap(prev, { n, pin: item.pin }));
-    rows.push(timelineItem(trip, date, item, n, i, items.length));
+    rows.push(timelineItem(trip, date, item, { n, index: i, count: items.length, mapReady }));
     if (n) prev = { n, pin: item.pin };
   });
   return h("ol", { class: "timeline" }, rows);
+}
+
+// ---- 지도 판 (해외 여행) ----
+let sheetSize = "mid"; // low: 지도 크게, mid: 보통(처음), high: 목록 크게
+const NEXT_SIZE = { mid: "high", high: "low", low: "mid" };
+const SHEET_SHARE = { low: 0.4, mid: 0.65, high: 1 }; // 머리줄 아래 높이에서 판이 차지하는 몫(style.css와 같다)
+let mapShown = null; // 지도에 지금 놓인 것. 같으면 다시 놓지 않는다(사용자가 옮긴 지도를 지키고 구글 호출도 아낀다)
+let mapUpdate = null;
+const refreshedTrips = new Set(); // 이번에 30일 갱신을 해 본 여행
+
+const MAP_MESSAGES = {
+  offline: "인터넷이 연결되면 지도가 보여요",
+  error: "지도를 불러오지 못했어요",
+  auth: "지도 키에 문제가 있어요",
+  empty: "여행지를 정하거나 장소를 추가하면 지도가 보여요",
+};
+
+/** 여행 전체에서 고정한 장소(날짜순, 일정 순서대로) */
+function tripPins(trip) {
+  return Object.keys(trip.days).sort().flatMap((d) => trip.days[d].items.filter((i) => i.pin).map((i) => i.pin));
+}
+
+/** "none"(국내: 지도 없음), "map"(지도 판), 아니면 안내 종류(offline·error·auth·empty) */
+function mapMode(trip) {
+  if (trip.region !== "overseas") return "none";
+  if (!trip.dest && tripPins(trip).length === 0) return "empty";
+  const status = mapsStatus();
+  if (status === "idle") return navigator.onLine === false ? "offline" : "map";
+  return status === "loading" || status === "ready" ? "map" : status;
+}
+
+function mapMessage(trip, mode) {
+  return h("p", { class: "map-message" },
+    h("span", {}, MAP_MESSAGES[mode]),
+    mode === "error" && h("button", { class: "text-btn", type: "button", onClick: () => retryMaps() }, "다시 시도"),
+    mode === "empty" && h("a", { class: "text-btn", href: `#/trip/${trip.id}/edit` }, "여행지 정하기"));
+}
+
+/** 그날 핀과 점선을, 핀이 없으면 여행지를, 그것도 없으면 여행 전체 핀의 가운데를 보여 준다 */
+function updateMap(trip, date) {
+  const items = trip.days[date].items;
+  const nums = numberPins(items);
+  const route = items.flatMap((item, i) => item.pin
+    ? [{ id: item.id, n: nums[i], lat: item.pin.lat, lng: item.pin.lng, group: item.pin.group }]
+    : []);
+  let area = null;
+  if (!route.length) {
+    const pins = trip.dest ? [trip.dest] : tripPins(trip);
+    area = {
+      lat: pins.reduce((s, p) => s + p.lat, 0) / pins.length,
+      lng: pins.reduce((s, p) => s + p.lng, 0) / pins.length,
+    };
+  }
+  // 판 높이가 '지도 크게'로 바뀌면 지도 칸 크기도 바뀌므로 다시 맞춘다
+  const key = JSON.stringify([sheetSize === "low", route, area]);
+  if (key === mapShown) return;
+  mapShown = key;
+  const { handle } = mainMap();
+  if (route.length) {
+    handle.showRoute(route);
+  } else {
+    handle.showRoute([]);
+    handle.showArea(area, 12);
+  }
+}
+
+/** 지도 칸이 화면에 붙고 크기가 정해진 뒤(두 프레임 뒤)에 지도를 맞춘다 */
+function scheduleMapUpdate(tripId, date) {
+  const waiting = mapUpdate !== null;
+  mapUpdate = { tripId, date };
+  if (waiting) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const { tripId: id, date: day } = mapUpdate;
+    mapUpdate = null;
+    const trip = getTrip(state, id);
+    if (trip?.days[day] && mapsStatus() === "ready" && document.contains(mainMap().el)) updateMap(trip, day);
+  }));
+}
+
+/** 핀을 누르면: 판에서 그 일정이 보이게 스크롤하고 잠깐 강조한다 */
+function flashItem(id) {
+  const row = document.getElementById(`item-${id}`);
+  if (!row) return;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  row.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
+  row.classList.add("flash");
+  setTimeout(() => row.classList.remove("flash"), 2000);
+}
+
+/** 일정 번호를 누르면: 지도가 그 핀으로 간다. 판이 목록 크게면 보통으로 내린다 */
+function focusOnMap(itemId) {
+  if (sheetSize === "high") setSheet("mid");
+  mainMap().handle.focusPin(itemId);
+}
+
+function setSheet(size) {
+  const from = app.querySelector(".sheet")?.getBoundingClientRect().height;
+  sheetSize = size;
+  render();
+  const sheet = app.querySelector(".sheet");
+  if (!sheet || !from) return;
+  // 다시 그리면 판이 새로 생기므로, 원래 높이에서 새 높이로 움직이게 시작 높이를 넣어 준다
+  sheet.style.height = `${from}px`;
+  sheet.getBoundingClientRect();
+  sheet.style.height = "";
+}
+
+/** 판 손잡이: 누르면 보통 → 목록 크게 → 지도 크게 → 보통, 끌면 가까운 높이에 멈춘다 */
+function sheetHandle(sheet) {
+  let drag = null;
+  let snapping = false; // 끌기를 막 마쳤다: 브라우저가 이어서 보내는 누르기(click)는 무시한다
+  const heights = () => {
+    const view = sheet.parentElement;
+    const avail = view.getBoundingClientRect().bottom - view.querySelector(".trip-top").getBoundingClientRect().bottom;
+    return Object.fromEntries(Object.entries(SHEET_SHARE).map(([size, share]) => [size, avail * share]));
+  };
+  const handle = h("button", {
+    class: "sheet-handle", type: "button", "aria-label": "일정 판 높이 바꾸기",
+    onClick: () => {
+      if (snapping || !handle.isConnected) return;
+      setSheet(NEXT_SIZE[sheetSize]);
+    },
+  }, h("span", { class: "sheet-grip" }));
+  handle.addEventListener("pointerdown", (e) => {
+    drag = { y: e.clientY, from: sheet.getBoundingClientRect().height, moved: false };
+    handle.setPointerCapture?.(e.pointerId);
+  });
+  handle.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dy = e.clientY - drag.y;
+    if (!drag.moved && Math.abs(dy) < 8) return;
+    drag.moved = true;
+    const { low, high } = heights();
+    sheet.classList.add("dragging");
+    sheet.style.height = `${Math.min(high, Math.max(low * 0.75, drag.from - dy))}px`;
+  });
+  const end = () => {
+    if (!drag) return;
+    const { moved } = drag;
+    drag = null;
+    if (!moved) return;
+    const now = sheet.getBoundingClientRect().height;
+    const sizes = heights();
+    const nearest = Object.keys(sizes).reduce((a, b) => (Math.abs(sizes[a] - now) <= Math.abs(sizes[b] - now) ? a : b));
+    // 끌기 끝에 따라오는 click이 먼저 지나가게 한 박자 뒤에 붙인다
+    snapping = true;
+    setTimeout(() => {
+      snapping = false;
+      setSheet(nearest);
+    }, 0);
+  };
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+  return handle;
+}
+
+/** 구글 약관: 장소 좌표는 30일까지만 둘 수 있다. 지난 것은 place_id로 다시 받는다(여행마다 한 번, 저장도 한 번). */
+async function refreshStale(tripId) {
+  if (refreshedTrips.has(tripId)) return;
+  refreshedTrips.add(tripId);
+  const trip = getTrip(state, tripId);
+  if (!trip) return;
+  const fetched = [];
+  for (const entry of stalePins(trip, new Date())) {
+    try {
+      const place = await placeDetails(entry.placeId);
+      if (Number.isFinite(place?.lat) && Number.isFinite(place?.lng)) fetched.push({ entry, place });
+    } catch {
+      // 못 받은 것은 건너뛰고 다음에 앱을 열 때 다시 해 본다
+    }
+  }
+  const now = new Date();
+  let next = state;
+  for (const { entry, place } of fetched) {
+    const current = getTrip(next, tripId);
+    if (!current) break;
+    // 받는 동안 사용자가 장소를 바꾸거나 지웠으면 건드리지 않는다
+    if (entry.kind === "dest") {
+      if (current.dest?.placeId === entry.placeId) next = setDest(next, tripId, destFromPlace(place, now));
+    } else if (current.days[entry.date]?.items.find((i) => i.id === entry.itemId)?.pin?.placeId === entry.placeId) {
+      next = setPin(next, tripId, entry.date, entry.itemId, pinFromPlace(place, now));
+    }
+  }
+  if (next !== state) commit(next);
 }
 
 function tripView(trip, route) {
@@ -273,22 +472,46 @@ function tripView(trip, route) {
       h("button", { class: "text-btn", type: "button", "aria-label": "안내 수정", onClick: () => noticeSheet(trip, date) }, "수정"))
     : h("button", { class: "link-btn", type: "button", onClick: () => noticeSheet(trip, date) }, "+ 안내 추가");
 
-  return h("section", { class: "view trip-view" },
-    h("header", { class: "topbar trip-top" },
-      h("a", { class: "icon-btn", href: "#/", "aria-label": "여행 목록" }, icon("back", 22)),
-      h("div", { class: "trip-title" },
-        h("h1", {}, trip.name),
-        h("div", { class: "trip-dates" }, formatRangeDot(trip.start, trip.end))),
-      h("a", { class: "icon-btn", href: `#/trip/${trip.id}/edit`, "aria-label": "여행 설정" }, icon("pencil"))),
-    dayBar,
-    h("h2", { class: "day-heading" },
-      `Day ${dates.indexOf(date) + 1}`, " ", h("span", { class: "day-heading-date" }, formatDayDot(date))),
-    notice,
-    items.length ? timeline(trip, date, items) : h("p", { class: "empty" }, "이 날 일정이 아직 없어요."),
-    h("button", {
-      class: "fab", type: "button", "aria-label": "일정 추가", onClick: () => itemSheet(trip, date, null),
-    }, icon("plus", 26)),
-  );
+  const mode = mapMode(trip);
+  const mapReady = mode === "map" && mapsStatus() === "ready";
+  const header = h("header", { class: "topbar trip-top" },
+    h("a", { class: "icon-btn", href: "#/", "aria-label": "여행 목록" }, icon("back", 22)),
+    h("div", { class: "trip-title" },
+      h("h1", {}, trip.name),
+      h("div", { class: "trip-dates" }, formatRangeDot(trip.start, trip.end))),
+    h("a", { class: "icon-btn", href: `#/trip/${trip.id}/edit`, "aria-label": "여행 설정" }, icon("pencil")));
+  const heading = h("h2", { class: "day-heading" },
+    `Day ${dates.indexOf(date) + 1}`, " ", h("span", { class: "day-heading-date" }, formatDayDot(date)));
+  const list = items.length
+    ? timeline(trip, date, items, mapReady)
+    : h("p", { class: "empty" }, "이 날 일정이 아직 없어요.");
+  const fab = h("button", {
+    class: "fab", type: "button", "aria-label": "일정 추가", onClick: () => itemSheet(trip, date, null),
+  }, icon("plus", 26));
+
+  if (mode !== "map") {
+    // 지도를 띄울 수 없으면 한 줄 안내로 접고, 목록은 보통 페이지처럼 쓴다
+    if (mode === "offline") afterRender.push(() => ensureMaps()); // 인터넷이 돌아오면 다시 불러 보도록
+    return h("section", { class: "view trip-view" },
+      header, mode !== "none" && mapMessage(trip, mode), dayBar, heading, notice, list, fab);
+  }
+
+  const sheet = h("div", { class: `sheet sheet-${sheetSize}` },
+    dayBar, h("div", { class: "sheet-scroll" }, heading, notice, list));
+  sheet.prepend(sheetHandle(sheet));
+  afterRender.push(() => {
+    if (!mapReady) {
+      ensureMaps(); // 다 불러오면 다시 그려진다
+      return;
+    }
+    scheduleMapUpdate(trip.id, date);
+    refreshStale(trip.id);
+  });
+  return h("section", { class: "view trip-view has-map", "data-sheet": sheetSize },
+    header,
+    h("div", { class: "map-area" }, mapReady && mainMap({ onPinTap: flashItem }).el),
+    sheet,
+    fab);
 }
 
 // ---- 일정 추가·수정 시트 ----
@@ -422,4 +645,5 @@ window.addEventListener("hashchange", () => {
   editMode = false;
   render({ resetScroll: true });
 });
+onMapsChange(() => render());
 render({ resetScroll: true });

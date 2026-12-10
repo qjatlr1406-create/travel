@@ -5,6 +5,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 
 const BASE = process.argv[2] || "http://localhost:8123/";
+const ONLY = process.env.ONLY; // 이름에 이 글자가 든 시나리오만 돌린다(고치는 동안 빨리 보려고)
 const SHOTS = path.join(__dirname, "shots");
 fs.mkdirSync(SHOTS, { recursive: true });
 
@@ -353,6 +354,156 @@ async function overseasTimeline(page, context, tag) {
   assert.equal(await page.locator("li.tl-gap").count(), 1);
 }
 
+// ---- 지도 판 (가짜 지도) ----
+const FUKUOKA_CITY = { placeId: "ChIJfukuoka", name: "후쿠오카시", lat: 33.5902, lng: 130.4017 };
+
+// t3: 여행지 후쿠오카, Day 1은 장소 없는 일정 6개 뒤에 하카타역(30일 지난 핀)·점심·캐널시티(핀), Day 2는 비어 있다
+// t4: 여행지도 고정 장소도 없는 해외 여행
+function mapTrips() {
+  const fresh = new Date().toISOString();
+  const old = new Date(Date.now() - 40 * 86400000).toISOString();
+  const pin = (place, fetchedAt = fresh) => ({ provider: "google", ...place, fetchedAt });
+  const item = (id, title, fields = {}) =>
+    ({ id, time: "", title, status: "planned", memo: "", place: "", done: false, pin: null, ...fields });
+  return {
+    version: 2,
+    lastTripId: null,
+    trips: [
+      {
+        id: "t3", name: "후쿠오카 지도", start: "2026-12-14", end: "2026-12-15", region: "overseas",
+        dest: { provider: "google", ...FUKUOKA_CITY, fetchedAt: fresh },
+        days: {
+          "2026-12-14": { notice: "", items: [
+            ...Array.from({ length: 6 }, (_, i) => item(`f${i + 1}`, `자유 일정 ${i + 1}`)),
+            item("a1", "하카타역", { place: "하카타역", pin: pin(HAKATA, old) }),
+            item("a2", "점심"),
+            item("a3", "캐널시티 하카타", { place: "캐널시티 하카타", pin: pin(CANAL) }),
+          ] },
+        },
+      },
+      { id: "t4", name: "아직 빈 해외 여행", start: "2026-12-20", end: "2026-12-21", region: "overseas", dest: null, days: {} },
+    ],
+  };
+}
+
+const waitSheet = (page, size) =>
+  page.waitForFunction((s) => document.querySelector(".sheet")?.classList.contains(`sheet-${s}`), size, { timeout: 4000 });
+const sheetSize = async (page) => (await page.locator(".sheet").getAttribute("class")).match(/\bsheet-(low|mid|high)\b/)[1];
+
+async function mapPanel(page, context, tag) {
+  await seed(context, mapTrips());
+  await page.goto(new URL("#/trip/t3", BASE).href);
+  const pins = page.locator(".map-area .fake-pin");
+  await pins.first().waitFor();
+  assert.match(await page.locator(".trip-view").getAttribute("class"), /\bhas-map\b/);
+  assert.deepEqual(await pins.evaluateAll((els) => els.map((el) => `${el.dataset.n}:${el.dataset.id}`)), ["1:a1", "2:a3"]);
+
+  // 30일 지난 좌표는 place_id로 다시 받아 오늘 날짜로 저장한다(한 번만)
+  await page.waitForFunction(() => {
+    const saved = JSON.parse(localStorage.getItem("travel-app:v1"));
+    const a1 = saved.trips[0].days["2026-12-14"].items.find((i) => i.id === "a1");
+    return a1.pin.fetchedAt.slice(0, 10) === new Date().toISOString().slice(0, 10);
+  });
+  assert.deepEqual(await page.evaluate(() => window.__fakeMaps.details), ["ChIJhakata"]);
+
+  // 판은 보통 높이로 시작한다. 번호를 누르면 지도가 그 핀으로 가고, 목록 크게였으면 보통으로 내린다
+  const handle = page.getByRole("button", { name: "일정 판 높이 바꾸기" });
+  assert.equal(await sheetSize(page), "mid");
+  await handle.click();
+  assert.equal(await sheetSize(page), "high");
+  await page.getByRole("button", { name: "지도에서 1번 보기" }).click();
+  assert.equal(await sheetSize(page), "mid");
+  await page.locator('.fake-pin[data-n="1"][data-focused="true"]').waitFor();
+
+  // 손잡이를 누르면 보통 → 목록 크게 → 지도 크게 → 보통
+  for (const next of ["high", "low", "mid"]) {
+    await handle.click();
+    assert.equal(await sheetSize(page), next);
+  }
+
+  // 손잡이를 끌면 가까운 높이에 멈춘다(끌기 끝의 누르기로 한 단계 더 넘어가지 않는다)
+  const dragHandle = async (dy) => {
+    const box = await handle.boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + dy, { steps: 8 });
+    await page.mouse.up();
+  };
+  await dragHandle(-400);
+  await waitSheet(page, "high");
+  await dragHandle(450);
+  await waitSheet(page, "low");
+  await handle.click();
+  assert.equal(await sheetSize(page), "mid");
+
+  // 핀을 누르면 판이 그 일정으로 스크롤하고 잠깐 강조한다
+  await page.locator('.fake-pin[data-n="2"]').click();
+  assert.match(await page.locator("#item-a3").getAttribute("class"), /\bflash\b/);
+  await page.waitForFunction(() => {
+    const r = document.getElementById("item-a3").getBoundingClientRect();
+    const box = document.querySelector(".sheet-scroll").getBoundingClientRect();
+    return r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+  });
+
+  // 판을 끝까지 스크롤하면 마지막 일정이 + 버튼에 가리지 않는다
+  await page.locator(".sheet-scroll").evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  const last = await page.locator(".tl-item").last().boundingBox();
+  const fab = await page.locator(".fab").boundingBox();
+  assert.ok(last.y + last.height <= fab.y, `마지막 일정 아래 끝 ${Math.round(last.y + last.height)} > + 버튼 위 ${Math.round(fab.y)}`);
+  await assertTapTargets(page);
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-map.png`) });
+
+  // 편집으로 순서를 바꾸면 핀 번호도 바뀐다
+  await page.getByRole("button", { name: "편집", exact: true }).click();
+  await card(page, "캐널시티 하카타").getByRole("button", { name: "위로" }).click();
+  await card(page, "캐널시티 하카타").getByRole("button", { name: "위로" }).click();
+  await page.waitForFunction(() => document.querySelector('.fake-pin[data-n="1"]')?.dataset.id === "a3");
+  await page.getByRole("button", { name: "완료", exact: true }).click();
+
+  // 완료를 체크하고 다른 날로 갔다 와도 지도는 하나만 만든다. 핀이 없는 날은 여행지를 가운데에
+  await card(page, "점심").getByRole("checkbox", { name: "완료" }).click();
+  await page.locator(".day-pill", { hasText: "Day 2" }).click();
+  await page.waitForURL(/day=2026-12-15/);
+  await page.waitForFunction((c) => document.querySelector(".map-area [data-center]")?.dataset.center === c,
+    `${FUKUOKA_CITY.lat},${FUKUOKA_CITY.lng}`);
+  assert.equal(await pins.count(), 0);
+  await page.locator(".day-pill", { hasText: "Day 1" }).click();
+  await pins.first().waitFor();
+  assert.equal(await page.evaluate(() => window.__fakeMaps.created), 1);
+}
+
+async function mapFallbacks(page, context, tag) {
+  await seed(context, mapTrips());
+  await context.addInitScript(() => {
+    window.__fakeMaps = { fail: sessionStorage.getItem("fakeMapsFail") ?? "error" };
+  });
+
+  // 여행지도 고정 장소도 없으면 지도를 부르지 않고 안내만
+  await page.goto(new URL("#/trip/t4", BASE).href);
+  await seen(page, "여행지를 정하거나 장소를 추가하면 지도가 보여요");
+  assert.equal(await page.getByRole("link", { name: "여행지 정하기" }).getAttribute("href"), "#/trip/t4/edit");
+  assert.equal(await page.evaluate(() => window.__fakeMaps.created), 0);
+
+  // 불러오기 실패: 안내와 목록이 보이고, 다시 시도하면 지도가 나온다
+  await page.goto(new URL("#/trip/t3", BASE).href);
+  await seen(page, "지도를 불러오지 못했어요");
+  await card(page, "캐널시티 하카타").waitFor();
+  assert.equal(await page.locator(".trip-view.has-map").count(), 0);
+  await assertTapTargets(page);
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-map-failed.png`) });
+  await page.evaluate(() => { window.__fakeMaps.fail = null; });
+  await page.getByRole("button", { name: "다시 시도" }).click();
+  await page.locator(".map-area .fake-pin").first().waitFor();
+
+  // 구글이 키를 거절하면
+  await page.evaluate(() => sessionStorage.setItem("fakeMapsFail", "auth"));
+  await page.reload();
+  await seen(page, "지도 키에 문제가 있어요");
+  await card(page, "캐널시티 하카타").waitFor();
+}
+
 async function mainFlow(page, context, tag) {
   await listAndTripForm(page, tag);
   await schedule(page, tag);
@@ -362,6 +513,8 @@ async function mainFlow(page, context, tag) {
 const SCENARIOS = [
   ["기본 흐름", mainFlow],
   ["해외 여행 일정", overseasTimeline, { fakeMaps: true }],
+  ["지도", mapPanel, { fakeMaps: true }],
+  ["지도가 없을 때", mapFallbacks, { fakeMaps: true }],
   ["저장이 막힌 브라우저", blockedStorage],
   ["저장 실패 알림", saveFailureBanner],
 ];
@@ -394,7 +547,10 @@ async function scenario(browser, deviceName, tag, name, fn, { fakeMaps = false }
   let ok = true;
   try {
     for (const [deviceName, tag] of DEVICES) {
-      for (const [name, fn, opts] of SCENARIOS) ok = (await scenario(browser, deviceName, tag, name, fn, opts)) && ok;
+      for (const [name, fn, opts] of SCENARIOS) {
+        if (ONLY && !name.includes(ONLY)) continue;
+        ok = (await scenario(browser, deviceName, tag, name, fn, opts)) && ok;
+      }
     }
   } finally {
     await browser.close();

@@ -47,7 +47,7 @@ export function icon(name, size = 20) {
 
 /** 아래에서 올라오는 입력 시트 */
 export function openSheet(title, body, buttons) {
-  const dialog = h("dialog", { class: "sheet" },
+  const dialog = h("dialog", { class: "input-sheet" },
     h("form", { method: "dialog", class: "form", novalidate: true },
       h("h2", { class: "sheet-title" }, title),
       body,
