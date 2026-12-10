@@ -1,11 +1,11 @@
 // 화면 그리기와 이벤트. 데이터 계산은 store.js, 저장은 storage.js가 맡는다.
-import { todayStr, formatRange } from "./dates.js";
+import { todayStr, formatRange, formatDayLabel } from "./dates.js";
 import {
   getTrip, validateTrip, createTrip, updateTrip, daysLostByPeriodChange, deleteTrip,
-  setLastTrip, sortTrips, isOngoing,
+  setLastTrip, sortTrips, isOngoing, defaultDay, STATUS_LABELS,
+  addItem, updateItem, deleteItem, moveItem, toggleDone, setNotice, mapUrl, mapLabel,
 } from "./store.js";
 import { load, save } from "./storage.js";
-import { formatDayLabel } from "./dates.js";
 
 const app = document.getElementById("app");
 
@@ -57,7 +57,7 @@ function banners() {
   ];
 }
 
-function render() {
+function render({ resetScroll = false } = {}) {
   const route = parseRoute();
   let view;
   if (route.name === "new") view = tripForm(null);
@@ -65,7 +65,12 @@ function render() {
   else if (route.name === "trip") view = getTrip(state, route.tripId) ? tripView(getTrip(state, route.tripId), route) : listView();
   else view = listView();
   app.replaceChildren(...banners().filter(Boolean), view);
-  window.scrollTo(0, 0);
+  if (resetScroll) window.scrollTo(0, 0);
+  const active = app.querySelector(".day-tab.active");
+  if (active) {
+    const nav = active.parentElement;
+    nav.scrollLeft = active.offsetLeft - nav.clientWidth / 2 + active.clientWidth / 2;
+  }
 }
 
 // ---- 여행 목록 ----
@@ -164,12 +169,143 @@ function tripView(trip, route) {
     state = setLastTrip(state, trip.id);
     saveFailed = !save(localStorage, state);
   }
+  const dates = Object.keys(trip.days).sort();
+  const date = trip.days[route.day] ? route.day : defaultDay(trip, todayStr());
+  const day = trip.days[date];
+  const items = day.items;
+
+  const tabs = h("nav", { class: "day-tabs" },
+    dates.map((d, i) => h("a", {
+      class: `day-tab${d === date ? " active" : ""}`, href: `#/trip/${trip.id}?day=${d}`,
+      "aria-current": d === date ? "page" : null,
+    }, h("span", { class: "day-num" }, `DAY ${i + 1}`), h("span", { class: "day-date" }, formatDayLabel(d)))),
+  );
+
+  const notice = day.notice
+    ? h("div", { class: "notice" },
+      h("p", { class: "notice-text" }, day.notice),
+      h("button", { class: "text-btn", type: "button", "aria-label": "안내 수정", onClick: () => noticeSheet(trip, date) }, "수정"))
+    : h("button", { class: "link-btn", type: "button", onClick: () => noticeSheet(trip, date) }, "+ 안내 추가");
+
+  const cards = items.map((item, i) => {
+    const url = mapUrl(trip.region, item.place);
+    return h("li", { class: `item-card${item.done ? " done" : ""}` },
+      h("input", {
+        type: "checkbox", class: "item-check", checked: item.done, "aria-label": "완료",
+        onChange: () => commit(toggleDone(state, trip.id, date, item.id)),
+      }),
+      h("div", { class: "item-body", onClick: () => itemSheet(trip, date, item) },
+        h("div", { class: "item-meta" },
+          item.time && h("span", { class: "item-time" }, item.time),
+          h("span", { class: `tag tag-${item.status}` }, STATUS_LABELS[item.status] ?? item.status)),
+        h("div", { class: "item-title" }, item.title),
+        item.place && h("div", { class: "item-place" }, item.place),
+        item.memo && h("div", { class: "item-memo" }, item.memo),
+      ),
+      h("div", { class: "item-actions" },
+        url && h("a", { class: "map-btn", href: url, target: "_blank", rel: "noopener" }, mapLabel(trip.region)),
+        h("button", {
+          class: "icon-btn small", type: "button", "aria-label": "위로", disabled: i === 0,
+          onClick: () => commit(moveItem(state, trip.id, date, item.id, -1)),
+        }, "↑"),
+        h("button", {
+          class: "icon-btn small", type: "button", "aria-label": "아래로", disabled: i === items.length - 1,
+          onClick: () => commit(moveItem(state, trip.id, date, item.id, 1)),
+        }, "↓"),
+      ),
+    );
+  });
+
   return h("section", { class: "view" },
     h("header", { class: "topbar" },
       h("a", { class: "icon-btn", href: "#/", "aria-label": "여행 목록" }, "←"),
       h("h1", {}, trip.name),
       h("a", { class: "text-btn", href: `#/trip/${trip.id}/edit` }, "수정")),
+    tabs,
+    notice,
+    items.length ? h("ul", { class: "items" }, cards) : h("p", { class: "empty" }, "이 날 일정이 아직 없어요."),
+    h("div", { class: "bottom-actions" },
+      h("button", { class: "btn btn-primary", type: "button", onClick: () => itemSheet(trip, date, null) }, "+ 일정 추가")),
   );
+}
+
+// ---- 아래에서 올라오는 입력 시트 ----
+function openSheet(title, body, buttons) {
+  const dialog = h("dialog", { class: "sheet" },
+    h("form", { method: "dialog", class: "form", novalidate: true },
+      h("h2", { class: "sheet-title" }, title),
+      body,
+      h("div", { class: "sheet-buttons" }, buttons)));
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  return dialog;
+}
+
+function itemSheet(trip, date, item) {
+  const error = h("p", { class: "form-error", role: "alert" });
+  const statusRadio = (value) => h("label", { class: "seg" },
+    h("input", { type: "radio", name: "status", value, checked: (item?.status ?? "planned") === value }),
+    h("span", {}, STATUS_LABELS[value]));
+
+  const body = [
+    h("label", { class: "field" }, "제목", h("input", { id: "item-title", type: "text", value: item?.title ?? "", autocomplete: "off" })),
+    h("label", { class: "field" }, "시간 (선택)", h("input", { id: "item-time", type: "time", value: item?.time ?? "" })),
+    h("fieldset", { class: "field" }, h("legend", {}, "상태"),
+      h("div", { class: "segmented four" }, Object.keys(STATUS_LABELS).map(statusRadio))),
+    h("label", { class: "field" }, "장소 (선택)",
+      h("input", { id: "item-place", type: "text", value: item?.place ?? "", autocomplete: "off", placeholder: "가게 이름이나 주소" }),
+      h("span", { class: "hint" }, `${mapLabel(trip.region)}에서 이 이름으로 찾아요.`)),
+    h("label", { class: "field" }, "메모 (선택)", h("textarea", { id: "item-memo", value: item?.memo ?? "" })),
+    error,
+  ];
+
+  let dialog;
+  const onSave = (e) => {
+    e.preventDefault();
+    const form = dialog.querySelector("form");
+    const fields = {
+      title: form.querySelector("#item-title").value.trim(),
+      time: form.querySelector("#item-time").value,
+      status: form.querySelector("input[name=status]:checked")?.value ?? "planned",
+      place: form.querySelector("#item-place").value.trim(),
+      memo: form.querySelector("#item-memo").value,
+    };
+    if (!fields.title) {
+      error.textContent = "제목을 입력해 주세요";
+      return;
+    }
+    dialog.close();
+    commit(item ? updateItem(state, trip.id, date, item.id, fields) : addItem(state, trip.id, date, fields).state);
+  };
+  const remove = () => {
+    if (!confirm(`'${item.title}' 일정을 지울까요?`)) return;
+    dialog.close();
+    commit(deleteItem(state, trip.id, date, item.id));
+  };
+
+  dialog = openSheet(item ? "일정 수정" : "일정 추가", body, [
+    item && h("button", { class: "btn btn-danger-fill", type: "button", onClick: remove }, "삭제"),
+    h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),
+    h("button", { class: "btn btn-primary", type: "submit", onClick: onSave }, "저장"),
+  ]);
+}
+
+function noticeSheet(trip, date) {
+  let dialog;
+  const onSave = (e) => {
+    e.preventDefault();
+    const text = dialog.querySelector("#notice-text").value;
+    dialog.close();
+    commit(setNotice(state, trip.id, date, text));
+  };
+  dialog = openSheet(`${formatDayLabel(date)} 안내`, [
+    h("label", { class: "field" }, "노란 안내 박스에 보일 내용 (비우면 숨겨져요)",
+      h("textarea", { id: "notice-text", value: trip.days[date].notice })),
+  ], [
+    h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),
+    h("button", { class: "btn btn-primary", type: "submit", onClick: onSave }, "저장"),
+  ]);
 }
 
 // ---- 시작 ----
@@ -177,5 +313,5 @@ if (!location.hash || location.hash === "#") {
   const last = state.lastTripId && getTrip(state, state.lastTripId);
   location.replace(last ? `#/trip/${last.id}` : "#/");
 }
-window.addEventListener("hashchange", render);
-render();
+window.addEventListener("hashchange", () => render({ resetScroll: true }));
+render({ resetScroll: true });

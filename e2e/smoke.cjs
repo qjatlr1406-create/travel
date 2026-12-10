@@ -53,6 +53,84 @@ async function listAndTripForm(page, tag) {
   await page.locator("h1", { hasText: "강릉 1박" }).waitFor();
 }
 
+// ---- Task 6: 일정 화면 ----
+const cardTitles = (page) => page.locator(".item-card .item-title").allInnerTexts();
+const card = (page, title) => page.locator(".item-card", { has: page.locator(".item-title", { hasText: title }) });
+
+async function addItem(page, { time, title, status, place, memo }, shot) {
+  await page.getByRole("button", { name: "+ 일정 추가" }).click();
+  const sheet = page.locator("dialog[open]");
+  await sheet.waitFor();
+  if (time) await sheet.locator("#item-time").fill(time);
+  await sheet.locator("#item-title").fill(title);
+  if (status) await sheet.locator(".seg", { hasText: status }).click();
+  if (place) await sheet.locator("#item-place").fill(place);
+  if (memo) await sheet.locator("#item-memo").fill(memo);
+  if (shot) await page.screenshot({ path: shot });
+  await sheet.getByRole("button", { name: "저장" }).click();
+  await card(page, title).waitFor();
+}
+
+async function schedule(page, tag) {
+  // 강릉 1박 일정 화면에서 시작
+  const tabs = page.locator(".day-tab");
+  assert.equal(await tabs.count(), 2);
+  assert.match(await tabs.nth(0).innerText(), /DAY 1\s*2\/14 \(일\)/);
+  assert.match(await tabs.nth(1).innerText(), /DAY 2\s*2\/15 \(월\)/);
+
+  await addItem(page, { time: "10:00", title: "안목해변 카페", status: "확정", place: "안목해변 & 카페 #1", memo: "<b>굵게</b>" },
+    path.join(SHOTS, `${tag}-sheet.png`));
+  const cafe = card(page, "안목해변 카페");
+  assert.match(await cafe.innerText(), /확정/);
+  assert.match(await cafe.innerText(), /10:00/);
+  assert.equal(await cafe.locator(".item-memo").innerText(), "<b>굵게</b>");
+  const naver = cafe.getByRole("link", { name: "네이버 지도" });
+  assert.equal(await naver.getAttribute("href"), "https://map.naver.com/p/search/" + encodeURIComponent("안목해변 & 카페 #1"));
+
+  await addItem(page, { title: "점심" });
+  assert.equal(await card(page, "점심").locator(".map-btn").count(), 0);
+
+  await card(page, "점심").getByRole("button", { name: "위로" }).click();
+  assert.deepEqual(await cardTitles(page), ["점심", "안목해변 카페"]);
+  assert.equal(await card(page, "점심").getByRole("button", { name: "위로" }).isDisabled(), true);
+  assert.equal(await card(page, "안목해변 카페").getByRole("button", { name: "아래로" }).isDisabled(), true);
+
+  await card(page, "안목해변 카페").getByRole("checkbox", { name: "완료" }).click();
+  assert.match(await card(page, "안목해변 카페").getAttribute("class"), /\bdone\b/);
+
+  await page.getByRole("button", { name: "+ 안내 추가" }).click();
+  await page.locator("dialog[open] #notice-text").fill("주차는 공영주차장");
+  await page.locator("dialog[open]").getByRole("button", { name: "저장" }).click();
+  await page.locator(".notice", { hasText: "주차는 공영주차장" }).waitFor();
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-schedule.png`) });
+
+  await page.reload();
+  await card(page, "점심").waitFor();
+  assert.deepEqual(await cardTitles(page), ["점심", "안목해변 카페"]);
+  assert.match(await card(page, "안목해변 카페").getAttribute("class"), /\bdone\b/);
+  await page.locator(".notice", { hasText: "주차는 공영주차장" }).waitFor();
+
+  await tabs.nth(1).click();
+  await page.waitForURL(/day=2027-02-15/);
+  await seen(page, "이 날 일정이 아직 없어요");
+  await tabs.nth(0).click();
+  await page.waitForURL(/day=2027-02-14/);
+
+  await card(page, "점심").locator(".item-title").click();
+  assert.equal(await page.locator("dialog[open] #item-title").inputValue(), "점심");
+  await page.locator("dialog[open]").getByRole("button", { name: "삭제" }).click();
+  await page.locator(".item-card").first().waitFor();
+  assert.deepEqual(await cardTitles(page), ["안목해변 카페"]);
+
+  await page.getByRole("link", { name: "여행 목록" }).click();
+  await page.getByRole("button", { name: "새 여행" }).click();
+  await fillTrip(page, { name: "오사카", start: "2026-12-20", end: "2026-12-23", region: "overseas" });
+  await page.waitForURL(/#\/trip\/[\w-]+/);
+  await addItem(page, { title: "오사카성", place: "오사카성" });
+  const google = card(page, "오사카성").getByRole("link", { name: "구글 지도" });
+  assert.match(await google.getAttribute("href"), /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/);
+}
+
 async function run(deviceName, tag) {
   const browser = await chromium.launch();
   const context = await browser.newContext({ ...devices[deviceName], acceptDownloads: true });
@@ -63,6 +141,7 @@ async function run(deviceName, tag) {
   page.on("dialog", (d) => d.accept());
   try {
     await listAndTripForm(page, tag);
+    await schedule(page, tag);
     assert.deepEqual(errors, [], "페이지 오류");
     console.log(`PASS ${deviceName}`);
   } finally {
