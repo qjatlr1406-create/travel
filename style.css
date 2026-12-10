@@ -258,7 +258,7 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
 .has-map .sheet-high { height: var(--below-top); }
 .has-map .sheet.dragging { transition: none; }
 .sheet-handle {
-  flex: none; width: 100%; height: 30px; padding: 0; border: 0; background: none;
+  flex: none; width: 100%; height: 44px; padding: 0; border: 0; background: none; /* 누르는 곳은 44px 이상 */
   display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none;
 }
 .sheet-grip { width: 40px; height: 5px; border-radius: 3px; background: #cfd5de; }

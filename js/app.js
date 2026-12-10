@@ -642,20 +642,29 @@ function placeEditor(trip, date, item, titleInput) {
     } else if (next === "field") {
       el.replaceChildren(placeTextField(trip, typed));
     } else {
-      el.replaceChildren(placeSearch({
-        initialQuery: query, onPick,
-        getBias: () => searchBias(trip, trip.days[date]?.items ?? [], mainViewport()),
-      }));
+      el.replaceChildren(
+        placeSearch({
+          initialQuery: query, onPick,
+          getBias: () => searchBias(trip, trip.days[date]?.items ?? [], mainViewport()),
+        }),
+        // 후보를 고르지 않고 저장하면 어떻게 되는지 미리 알려 준다
+        h("p", { class: "hint" }, pin
+          ? `고르지 않으면 지금 장소(${pin.name})를 그대로 둬요.`
+          : "목록에서 고르면 지도에 번호로 나와요. 고르지 않으면 적은 이름만 저장돼요."));
     }
   }
   show();
 
   return {
     el,
-    /** 저장할 장소. 고정한 장소가 있으면 그 이름이 장소 글자다 */
+    /**
+     * 저장할 장소. 고정한 장소가 있으면 그 이름이 장소 글자다.
+     * 고정하지 않았으면 검색 칸에 적은 글자를 1차처럼 글자 장소로 남긴다(검색이 안 되거나 후보를 고르지 않아도 잃지 않게).
+     */
     value: () => {
       if (pin) return { place: pin.name, pin: { ...pin } };
       if (mode === "field") return { place: el.querySelector("#item-place").value.trim(), pin: null };
+      if (mode === "search") return { place: el.querySelector("#place-q")?.value.trim() || typed, pin: null };
       return { place: typed, pin: null };
     },
   };

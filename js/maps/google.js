@@ -176,12 +176,17 @@ export function toResult(place) {
   };
 }
 
+/** 구글 Place 목록을 앱의 장소 목록으로. 위치가 없는 장소는 지도에 놓을 수 없으니 빼고 나머지는 살린다 */
+export function toResults(places) {
+  return (places ?? []).filter((place) => place?.location).map(toResult);
+}
+
 /** 이름으로 장소를 찾는다(최대 5개). bias = { center, radiusM } | null */
 export async function searchPlaces(query, bias) {
   const request = { textQuery: query, fields: FIELDS, language: "ko", maxResultCount: 5 };
   if (bias) request.locationBias = { center: bias.center, radius: bias.radiusM };
   const { places } = await lib.Place.searchByText(request);
-  return places.map(toResult);
+  return toResults(places);
 }
 
 /** place_id로 장소 정보를 다시 받는다(30일 갱신) */

@@ -142,7 +142,17 @@ async function schedule(page, tag) {
   await fillTrip(page, { name: "오사카", start: "2026-12-20", end: "2026-12-23", region: "overseas" });
   await page.waitForURL(/#\/trip\/[\w-]+/);
   await seen(page, "여행지를 정하거나 장소를 추가하면 지도가 보여요");
-  await addItem(page, { title: "오사카성" });
+  // 검색 칸에 적고 후보를 고르지 않아도 적은 이름이 장소로 남고, 구글 지도 검색으로 열린다(검색하지 않으니 구글에 접속하지 않는다)
+  await page.getByRole("button", { name: "일정 추가", exact: true }).click();
+  const sheet = page.locator("dialog[open]");
+  await sheet.locator("#place-q").fill("오사카성 천수각");
+  await sheet.locator("#item-title").fill("오사카성");
+  await sheet.getByRole("button", { name: "저장" }).click();
+  const osaka = card(page, "오사카성");
+  await osaka.waitFor();
+  assert.equal(await osaka.locator(".tl-meta").innerText(), "오사카성 천수각");
+  const google = osaka.getByRole("link", { name: "구글 지도에서 열기" });
+  assert.match(await google.getAttribute("href"), /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/);
 }
 
 // ---- 백업 ----
@@ -232,7 +242,7 @@ async function offlineApp(page, context, tag) {
 // ---- 검토 반영: 누르기 쉬운 크기, 저장이 막힌 브라우저, 저장 실패 알림 ----
 const TAP_TARGETS = [
   ".tl-item button", ".tl-item a", ".tl-item input[type=checkbox]", ".tl-gap a", ".fab",
-  ".trip-top a", ".day-bar a", ".day-bar button",
+  ".trip-top a", ".day-bar a", ".day-bar button", ".sheet-handle",
 ].join(", ");
 
 async function assertTapTargets(page, selector = TAP_TARGETS) {
@@ -591,6 +601,7 @@ async function placeSearchFlow(page, context, tag) {
   // 검색: 후보가 목록과 작은 지도 핀(점선 없이)으로 나오고, 여행지 근처부터 찾는다
   await addButton.click();
   await sheet.locator("#place-q").waitFor();
+  await sheet.getByText("목록에서 고르면 지도에 번호로 나와요. 고르지 않으면 적은 이름만 저장돼요.").waitFor();
   await assertInputFont(page, TEXT_INPUTS("dialog[open]"));
   await searchFor(sheet, "하카타역");
   await sheet.locator(".place-result").nth(2).waitFor();
@@ -622,10 +633,18 @@ async function placeSearchFlow(page, context, tag) {
   assert.equal(await hakata.locator(".tl-num").innerText(), "1");
   assert.equal(await hakata.locator(".tl-meta").innerText(), "기차역 · 하카타구");
 
-  // 찾는 곳이 없을 때(키보드의 검색 키로도 찾고, 시트는 닫히지 않는다), 검색이 실패할 때
+  // 찾는 곳이 없을 때(키보드의 검색 키로도 찾고, 시트는 닫히지 않는다): 고르지 않고 저장하면 적은 이름이 장소로 남는다
   await addButton.click();
   await searchFor(sheet, "없는곳", "enter");
   await sheet.getByText("찾는 장소가 없어요. 다른 이름으로 검색해 보세요.").waitFor();
+  await sheet.locator("#item-title").fill("작은 가게");
+  await sheet.getByRole("button", { name: "저장" }).click();
+  const smallShop = card(page, "작은 가게");
+  await smallShop.waitFor();
+  assert.equal(await smallShop.locator(".tl-meta").innerText(), "없는곳");
+  assert.equal(await smallShop.locator(".tl-dot").count(), 1);
+  // 검색이 실패할 때
+  await addButton.click();
   await searchFor(sheet, "오류");
   await sheet.getByText("검색하지 못했어요. 인터넷 연결을 확인해 주세요.").waitFor();
   await sheet.getByRole("button", { name: "취소" }).click();
@@ -635,6 +654,16 @@ async function placeSearchFlow(page, context, tag) {
   await sheet.getByRole("button", { name: "지우기" }).click();
   await sheet.getByRole("button", { name: "취소" }).click();
   assert.equal(await hakata.locator(".tl-num").count(), 1);
+
+  // [바꾸기]에서 고르지 않고 저장하면 지금 장소를 그대로 둔다
+  await hakata.locator(".tl-title").click();
+  await sheet.getByRole("button", { name: "바꾸기" }).click();
+  await sheet.locator("#place-q").fill("다른 곳");
+  await sheet.getByText("고르지 않으면 지금 장소(하카타역)를 그대로 둬요.").waitFor();
+  await sheet.getByRole("button", { name: "저장" }).click();
+  await sheet.waitFor({ state: "detached" });
+  assert.equal(await hakata.locator(".tl-num").count(), 1);
+  assert.equal(await hakata.locator(".tl-meta").innerText(), "기차역 · 하카타구");
 
   // [바꾸기]: 자동으로 채운 제목은 새 장소 이름으로 바뀐다
   await hakata.locator(".tl-title").click();

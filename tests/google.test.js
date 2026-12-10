@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toResult, loadMaps } from "../js/maps/google.js";
+import { toResult, toResults, loadMaps } from "../js/maps/google.js";
 
 // 구글 Maps JavaScript API의 Place 객체와 같은 모양(이름은 글자, 위치는 lat()/lng() 함수)
 const place = {
@@ -28,6 +28,13 @@ test("toResult falls back when Google leaves fields out", () => {
   const sparse = { ...place, primaryTypeDisplayName: null, addressComponents: undefined, formattedAddress: undefined, primaryType: undefined };
   assert.deepEqual(toResult(sparse), { ...toResult(place), category: "교통", area: "", address: "" });
   assert.equal(toResult({ ...place, displayName: null }).name, "");
+});
+
+test("toResults skips places Google sent without a location instead of failing the whole search", () => {
+  const nowhere = { ...place, id: "ChIJ2", location: null };
+  const missing = { ...place, id: "ChIJ3", location: undefined };
+  assert.deepEqual(toResults([nowhere, place, missing]).map((r) => r.placeId), ["ChIJ1"]);
+  assert.deepEqual(toResults(undefined), []);
 });
 
 test("loadMaps refuses to start without a key", async () => {
