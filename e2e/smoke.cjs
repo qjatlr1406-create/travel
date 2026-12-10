@@ -145,22 +145,10 @@ async function schedule(page, tag) {
   await addItem(page, { title: "오사카성" });
 }
 
-// ---- Task 7: 홈 화면 앱, 백업, 오프라인 ----
+// ---- 백업 ----
 const tripNames = (page) => page.locator(".trip-card .trip-card-title > span:first-child").allInnerTexts();
 
-async function homeScreenBackupOffline(page, context, tag) {
-  const manifest = await (await page.request.get(new URL("manifest.webmanifest", BASE).href)).json();
-  assert.equal(manifest.display, "standalone");
-  assert.equal(manifest.name, "여행");
-  for (const size of [180, 192, 512]) {
-    const res = await page.request.get(new URL(`icons/icon-${size}.png`, BASE).href);
-    assert.equal(res.status(), 200, `icon-${size}`);
-    assert.match(res.headers()["content-type"], /image\/png/);
-  }
-  assert.equal(await page.locator('link[rel="manifest"]').count(), 1);
-  assert.equal(await page.locator('link[rel="apple-touch-icon"]').count(), 1);
-  assert.equal(await page.locator('meta[name="apple-mobile-web-app-capable"]').getAttribute("content"), "yes");
-
+async function backupRestore(page, context, tag) {
   // 백업 내보내기
   await page.goto(new URL("#/", BASE).href);
   await page.getByRole("link", { name: "백업" }).click();
@@ -193,16 +181,52 @@ async function homeScreenBackupOffline(page, context, tag) {
   await page.waitForURL(/#\/$/);
   await page.locator(".trip-card", { hasText: "오사카" }).waitFor();
   assert.deepEqual((await tripNames(page)).sort(), ["강릉 1박", "오사카"]);
+}
 
-  // 데이터 없이도 열린다
+// ---- 홈 화면 앱과 오프라인: 앱 파일을 폰에 보관해 두고, 인터넷 없이 열어도 목록과 일정이 보인다 ----
+const NEW_FILES = ["js/route.js", "js/config.js", "js/ui.js", "js/mapPanel.js", "js/placeSearch.js", "js/maps/google.js"];
+
+async function offlineApp(page, context, tag) {
+  await context.route("https://maps.googleapis.com/**", (route) => route.abort()); // 진짜 구글에는 접속하지 않는다
+  await seed(context, fukuokaTrip());
+  await page.goto(BASE);
+  await page.locator(".trip-card", { hasText: "후쿠오카 여행" }).waitFor();
+
+  // 홈 화면에 추가할 때 쓰는 매니페스트와 아이콘
+  const manifest = await (await page.request.get(new URL("manifest.webmanifest", BASE).href)).json();
+  assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.name, "여행");
+  for (const size of [180, 192, 512]) {
+    const res = await page.request.get(new URL(`icons/icon-${size}.png`, BASE).href);
+    assert.equal(res.status(), 200, `icon-${size}`);
+    assert.match(res.headers()["content-type"], /image\/png/);
+  }
+  assert.equal(await page.locator('link[rel="manifest"]').count(), 1);
+  assert.equal(await page.locator('link[rel="apple-touch-icon"]').count(), 1);
+  assert.equal(await page.locator('meta[name="apple-mobile-web-app-capable"]').getAttribute("content"), "yes");
+
+  // 폰에 보관할 파일 목록(sw.js의 FILES)은 모두 서버에 있다
+  const sw = await (await page.request.get(new URL("sw.js", BASE).href)).text();
+  const files = [...sw.match(/const FILES = \[([\s\S]*?)\];/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  for (const f of files) assert.equal((await page.request.get(new URL(f, BASE).href)).status(), 200, f);
+
+  // 인터넷 없이 다시 열면 목록이 보이고, 해외 여행 일정은 지도 대신 안내와 함께 줄·번호가 보인다
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await page.reload();
   await page.locator(".trip-card").first().waitFor();
   await context.setOffline(true);
   await page.reload();
-  await page.locator(".trip-card", { hasText: "강릉 1박" }).waitFor();
+  await page.locator(".trip-card", { hasText: "후쿠오카 여행" }).waitFor();
   await page.screenshot({ path: path.join(SHOTS, `${tag}-offline.png`) });
-  await context.setOffline(false);
+  await page.goto(new URL("#/trip/t2", BASE).href);
+  await page.reload();
+  await seen(page, "인터넷이 연결되면 지도가 보여요");
+  await card(page, "캐널시티 하카타").waitFor();
+  assert.deepEqual(await page.locator(".tl-num").allInnerTexts(), ["1", "2"]);
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-offline-trip.png`) });
+
+  // 2차에서 새로 만든 파일도 보관 목록에 있다
+  for (const f of NEW_FILES) assert.ok(files.includes(`./${f}`), `sw.js FILES에 ${f}가 없음`);
 }
 
 // ---- 검토 반영: 누르기 쉬운 크기, 저장이 막힌 브라우저, 저장 실패 알림 ----
@@ -721,7 +745,7 @@ async function tripDestination(page, context, tag) {
 async function mainFlow(page, context, tag) {
   await listAndTripForm(page, tag);
   await schedule(page, tag);
-  await homeScreenBackupOffline(page, context, tag);
+  await backupRestore(page, context, tag);
 }
 
 const SCENARIOS = [
@@ -731,6 +755,7 @@ const SCENARIOS = [
   ["지도가 없을 때", mapFallbacks, { fakeMaps: true }],
   ["장소 검색", placeSearchFlow, { fakeMaps: true }],
   ["여행지", tripDestination, { fakeMaps: true }],
+  ["오프라인", offlineApp],
   ["저장이 막힌 브라우저", blockedStorage],
   ["저장 실패 알림", saveFailureBanner],
 ];

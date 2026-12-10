@@ -1,6 +1,6 @@
 // 앱 파일을 폰에 보관해서 데이터 없이도 열리게 한다.
 // 앱을 고쳐서 다시 올릴 때마다 CACHE_VERSION을 올려야 폰에 새 버전이 들어간다.
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 const CACHE = `travel-${CACHE_VERSION}`;
 const FILES = [
   "./",
@@ -11,6 +11,12 @@ const FILES = [
   "./js/dates.js",
   "./js/store.js",
   "./js/storage.js",
+  "./js/route.js",
+  "./js/config.js",
+  "./js/ui.js",
+  "./js/mapPanel.js",
+  "./js/placeSearch.js",
+  "./js/maps/google.js",
   "./icons/icon-180.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

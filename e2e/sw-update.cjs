@@ -9,11 +9,10 @@ const os = require("node:os");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
-const FILES = [
-  "index.html", "style.css", "manifest.webmanifest", "sw.js",
-  "js/app.js", "js/dates.js", "js/store.js", "js/storage.js",
-  "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
-];
+// 앱 파일은 sw.js의 FILES 목록에서 읽는다(새 파일을 더할 때 여기까지 고치지 않게)
+const SW_FILES = [...fs.readFileSync(path.join(ROOT, "sw.js"), "utf8").match(/const FILES = \[([\s\S]*?)\];/)[1]
+  .matchAll(/"\.\/([^"]+)"/g)].map((m) => m[1]);
+const FILES = ["sw.js", ...SW_FILES];
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript",
   ".webmanifest": "application/manifest+json", ".png": "image/png",
