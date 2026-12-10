@@ -162,27 +162,54 @@ export function backupFileName(today) {
 const isStr = (v) => typeof v === "string";
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-function isValidDay(day) {
-  return isObj(day) && isStr(day.notice) && Array.isArray(day.items)
-    && day.items.every((i) => isObj(i) && isStr(i.id) && isStr(i.title));
+/** 실제로 있는 날짜인지 ("2026-02-30" 같은 날짜는 거절) */
+function isDate(v) {
+  if (!isStr(v) || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const [y, m, d] = v.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
-function isValidTrip(t) {
-  return isObj(t) && ["id", "name", "start", "end"].every((k) => isStr(t[k]))
-    && REGIONS.includes(t.region) && isObj(t.days) && Object.values(t.days).every(isValidDay);
+const ITEM_DEFAULTS = { time: "", status: "planned", memo: "", place: "", done: false };
+
+/** 카드 하나를 검사하고 빠진 칸을 채운다. 틀리면 null */
+function normalizeItem(item) {
+  if (!isObj(item) || !isStr(item.id) || !isStr(item.title)) return null;
+  if (["time", "memo", "place"].some((k) => item[k] !== undefined && !isStr(item[k]))) return null;
+  if (item.status !== undefined && !Object.hasOwn(STATUS_LABELS, item.status)) return null;
+  if (item.done !== undefined && typeof item.done !== "boolean") return null;
+  return { ...ITEM_DEFAULTS, ...item };
 }
 
-/** 백업 파일 내용을 상태로 바꾼다. 형식이 틀리면 Error를 던진다. */
+/** 여행 하나를 검사하고, 기간 안의 모든 날짜 칸이 있도록 채운다. 틀리면 null */
+function normalizeTrip(trip) {
+  if (!isObj(trip) || !isStr(trip.id) || !isStr(trip.name) || !REGIONS.includes(trip.region)) return null;
+  if (!isDate(trip.start) || !isDate(trip.end) || trip.end < trip.start || !isObj(trip.days)) return null;
+  const days = {};
+  for (const date of tripDates(trip.start, trip.end)) {
+    const day = trip.days[date] ?? emptyDay();
+    if (!isObj(day) || !isStr(day.notice) || !Array.isArray(day.items)) return null;
+    const items = day.items.map(normalizeItem);
+    if (items.includes(null)) return null;
+    days[date] = { notice: day.notice, items };
+  }
+  return { ...trip, days };
+}
+
+/** 백업 파일(또는 저장된 내용)을 상태로 바꾼다. 형식이 틀리면 Error를 던진다. */
 export function importJson(text) {
+  const fail = () => {
+    throw new Error("여행 앱 백업 파일이 아니에요");
+  };
   let data;
   try {
     data = JSON.parse(text);
   } catch {
-    data = null;
+    fail();
   }
-  const ok = isObj(data) && data.version === 1 && Array.isArray(data.trips)
-    && (data.lastTripId === null || data.lastTripId === undefined || isStr(data.lastTripId))
-    && data.trips.every(isValidTrip);
-  if (!ok) throw new Error("여행 앱 백업 파일이 아니에요");
-  return { ...data, lastTripId: data.lastTripId ?? null };
+  if (!isObj(data) || data.version !== 1 || !Array.isArray(data.trips)) fail();
+  if (!(data.lastTripId === null || data.lastTripId === undefined || isStr(data.lastTripId))) fail();
+  const trips = data.trips.map(normalizeTrip);
+  if (trips.includes(null)) fail();
+  return { version: 1, lastTripId: data.lastTripId ?? null, trips };
 }

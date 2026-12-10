@@ -17,7 +17,10 @@ const FILES = [
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: "reload" = 브라우저에 남아 있는 옛 파일을 쓰지 않고 서버에서 새로 받는다
+  // (GitHub Pages는 파일을 10분 동안 브라우저에 보관하라고 보내기 때문)
+  const fresh = FILES.map((f) => new Request(f, { cache: "reload" }));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(fresh)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {

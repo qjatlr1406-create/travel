@@ -32,3 +32,27 @@ export function save(storage, state) {
     return false;
   }
 }
+
+const BLOCKED_WARNING = "이 브라우저가 저장을 막고 있어요. 지금 입력한 내용은 앱을 닫으면 사라져요.";
+
+/** 브라우저가 저장을 막았을 때 쓰는 임시 저장소(앱을 닫으면 사라짐) */
+function memoryStorage() {
+  const map = new Map();
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => {
+      map.set(k, String(v));
+    },
+  };
+}
+
+/** window.localStorage를 꺼낸다. 꺼내는 것조차 막혀 있으면(사이트 데이터 차단) 임시 저장소와 경고를 돌려준다. */
+export function openStorage(win) {
+  try {
+    const storage = win.localStorage;
+    if (!storage) throw new Error("no localStorage");
+    return { storage, warning: null };
+  } catch {
+    return { storage: memoryStorage(), warning: BLOCKED_WARNING };
+  }
+}

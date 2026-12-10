@@ -47,7 +47,12 @@ a { color: inherit; text-decoration: none; }
 
 .banner { margin: 8px 16px 0; padding: 10px 12px; border-radius: 10px; font-size: 14px; }
 .banner-warn { background: var(--notice-bg); border: 1px solid var(--notice-line); }
-.banner-error { background: #fde8e8; border: 1px solid #f3b4b4; color: #8f1d1d; }
+/* 저장 실패는 화면 어디에 있든 보이도록 아래쪽에 고정 */
+.banner-error {
+  background: #fde8e8; border: 1px solid #f3b4b4; color: #8f1d1d; font-weight: 600;
+  position: fixed; left: 16px; right: 16px; z-index: 30; margin: 0 auto; max-width: 528px;
+  bottom: calc(84px + env(safe-area-inset-bottom)); box-shadow: 0 4px 16px rgba(20, 30, 50, .18);
+}
 
 .group { font-size: 14px; color: var(--muted); margin: 20px 4px 8px; font-weight: 600; }
 .empty { color: var(--muted); text-align: center; padding: 48px 0 16px; }
@@ -138,7 +143,12 @@ a { color: inherit; text-decoration: none; }
   background: var(--card); border-radius: var(--radius); padding: 12px 12px 8px;
   box-shadow: 0 1px 2px rgba(20, 30, 50, .06);
 }
-.item-check { width: 24px; height: 24px; margin: 2px 0 0; accent-color: var(--primary); }
+/* 체크박스는 24px로 보이지만 누르는 영역은 44px */
+.check-hit {
+  width: var(--tap); height: var(--tap); margin: -10px -6px 0 -10px;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.item-check { width: 24px; height: 24px; margin: 0; accent-color: var(--primary); }
 .item-body { min-width: 0; cursor: pointer; }
 .item-meta { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .item-time { font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -147,7 +157,7 @@ a { color: inherit; text-decoration: none; }
 .item-memo { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
 .item-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .map-btn {
-  margin-right: auto; min-height: 40px; display: inline-flex; align-items: center;
+  margin-right: auto; min-height: var(--tap); display: inline-flex; align-items: center;
   padding: 0 12px; border-radius: 10px; background: #e9f7f0; color: #0b7d51; font-weight: 700; font-size: 14px;
 }
 .icon-btn.small { font-size: 18px; color: var(--muted); background: var(--bg); }

@@ -46,3 +46,31 @@ test("importJson rejects files that are not a travel-app backup", () => {
 test("backupFileName includes the date", () => {
   assert.equal(backupFileName("2026-12-10"), "travel-backup-2026-12-10.json");
 });
+
+const backupWith = (trip) => JSON.stringify({ version: 1, lastTripId: null, trips: [trip] });
+const baseTrip = { id: "a", name: "오사카", start: "2026-12-20", end: "2026-12-23", region: "overseas" };
+
+test("importJson fills in missing days so every date in the trip exists", () => {
+  const state = importJson(backupWith({ ...baseTrip, days: {} }));
+  assert.deepEqual(Object.keys(state.trips[0].days), ["2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23"]);
+  assert.deepEqual(state.trips[0].days["2026-12-21"], { notice: "", items: [] });
+});
+
+test("importJson rejects dates that are not real YYYY-MM-DD dates or run backwards", () => {
+  for (const dates of [{ start: "hello" }, { start: "2026-13-01" }, { end: "2026-02-30" }, { start: "2026-12-24" }]) {
+    assert.throws(() => importJson(backupWith({ ...baseTrip, ...dates, days: {} })), { message: "여행 앱 백업 파일이 아니에요" }, JSON.stringify(dates));
+  }
+});
+
+test("importJson rejects cards whose fields have the wrong type", () => {
+  for (const bad of [{ place: 5 }, { memo: null }, { done: "yes" }, { status: "maybe" }]) {
+    const days = { "2026-12-20": { notice: "", items: [{ id: "i", title: "t", ...bad }] } };
+    assert.throws(() => importJson(backupWith({ ...baseTrip, days })), { message: "여행 앱 백업 파일이 아니에요" }, JSON.stringify(bad));
+  }
+});
+
+test("importJson fills in a card's missing optional fields", () => {
+  const days = { "2026-12-20": { notice: "", items: [{ id: "i", title: "t" }] } };
+  const item = importJson(backupWith({ ...baseTrip, days })).trips[0].days["2026-12-20"].items[0];
+  assert.deepEqual(item, { id: "i", title: "t", time: "", status: "planned", memo: "", place: "", done: false });
+});

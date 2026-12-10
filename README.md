@@ -47,6 +47,7 @@
 npm test                                   # 단위 테스트 (Node 22)
 python3 -m http.server 8123                # 로컬 서버
 node e2e/smoke.cjs http://localhost:8123/  # 폰 크기 화면 테스트 (Playwright), 스크린샷은 e2e/shots/
+node e2e/sw-update.cjs                     # 다시 올렸을 때 폰에 새 버전이 들어가는지 (서버를 직접 띄움)
 node scripts/make-icons.cjs                # icons/icon.svg → PNG 아이콘
 ```
 

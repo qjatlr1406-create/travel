@@ -46,3 +46,19 @@ test("load survives a storage whose getItem throws", () => {
   assert.deepEqual(state, emptyState());
   assert.equal(typeof warning, "string");
 });
+
+test("openStorage uses the browser's localStorage when it is available", async () => {
+  const { openStorage } = await import("../js/storage.js");
+  const fake = fakeStorage();
+  assert.deepEqual(openStorage({ localStorage: fake }), { storage: fake, warning: null });
+});
+
+test("openStorage falls back to memory with a warning when the browser blocks storage", async () => {
+  const { openStorage } = await import("../js/storage.js");
+  const win = {};
+  Object.defineProperty(win, "localStorage", { get() { throw new Error("SecurityError: The operation is insecure."); } });
+  const { storage, warning } = openStorage(win);
+  assert.equal(warning, "이 브라우저가 저장을 막고 있어요. 지금 입력한 내용은 앱을 닫으면 사라져요.");
+  assert.equal(save(storage, emptyState()), true);
+  assert.deepEqual(load(storage), { state: emptyState(), warning: null });
+});

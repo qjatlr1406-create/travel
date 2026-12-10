@@ -6,16 +6,19 @@ import {
   addItem, updateItem, deleteItem, moveItem, toggleDone, setNotice, mapUrl, mapLabel,
   exportJson, importJson, backupFileName,
 } from "./store.js";
-import { load, save } from "./storage.js";
+import { load, save, openStorage } from "./storage.js";
 
 const app = document.getElementById("app");
 
-let { state, warning } = load(localStorage);
+const opened = openStorage(window);
+const storage = opened.storage;
+let { state, warning } = load(storage);
+warning = opened.warning ?? warning;
 let saveFailed = false;
 
 function commit(next) {
   state = next;
-  saveFailed = !save(localStorage, state);
+  saveFailed = !save(storage, state);
   render();
 }
 
@@ -140,14 +143,14 @@ function tripForm(trip) {
     if (!trip) {
       const { state: next, trip: created } = createTrip(state, values);
       state = next;
-      saveFailed = !save(localStorage, state);
+      saveFailed = !save(storage, state);
       location.hash = `#/trip/${created.id}`;
       return;
     }
     const lost = daysLostByPeriodChange(trip, values.start, values.end);
     if (lost.length && !confirm(`${lost.map(formatDayLabel).join(", ")} 일정이 지워져요. 계속할까요?`)) return;
     state = updateTrip(state, trip.id, values);
-    saveFailed = !save(localStorage, state);
+    saveFailed = !save(storage, state);
     location.hash = `#/trip/${trip.id}`;
   });
 
@@ -161,7 +164,7 @@ function tripForm(trip) {
       onClick: () => {
         if (!confirm(`'${trip.name}' 여행을 지울까요? 일정도 모두 지워져요.`)) return;
         state = deleteTrip(state, trip.id);
-        saveFailed = !save(localStorage, state);
+        saveFailed = !save(storage, state);
         location.hash = "#/";
       },
     }, "여행 삭제"),
@@ -172,7 +175,7 @@ function tripForm(trip) {
 function tripView(trip, route) {
   if (state.lastTripId !== trip.id) {
     state = setLastTrip(state, trip.id);
-    saveFailed = !save(localStorage, state);
+    saveFailed = !save(storage, state);
   }
   const dates = Object.keys(trip.days).sort();
   const date = trip.days[route.day] ? route.day : defaultDay(trip, todayStr());
@@ -195,10 +198,10 @@ function tripView(trip, route) {
   const cards = items.map((item, i) => {
     const url = mapUrl(trip.region, item.place);
     return h("li", { class: `item-card${item.done ? " done" : ""}` },
-      h("input", {
+      h("label", { class: "check-hit" }, h("input", {
         type: "checkbox", class: "item-check", checked: item.done, "aria-label": "완료",
         onChange: () => commit(toggleDone(state, trip.id, date, item.id)),
-      }),
+      })),
       h("div", { class: "item-body", onClick: () => itemSheet(trip, date, item) },
         h("div", { class: "item-meta" },
           item.time && h("span", { class: "item-time" }, item.time),
@@ -343,7 +346,7 @@ function backupView() {
       }
       if (!confirm("지금 있는 여행이 모두 백업 내용으로 바뀌어요. 계속할까요?")) return;
       state = next;
-      saveFailed = !save(localStorage, state);
+      saveFailed = !save(storage, state);
       location.hash = "#/";
     },
   });

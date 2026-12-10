@@ -89,6 +89,7 @@ async function schedule(page, tag) {
 
   await addItem(page, { title: "점심" });
   assert.equal(await card(page, "점심").locator(".map-btn").count(), 0);
+  await assertTapTargets(page);
 
   await card(page, "점심").getByRole("button", { name: "위로" }).click();
   assert.deepEqual(await cardTitles(page), ["점심", "안목해변 카페"]);
@@ -191,8 +192,74 @@ async function homeScreenBackupOffline(page, context, tag) {
   await context.setOffline(false);
 }
 
-async function run(deviceName, tag) {
-  const browser = await chromium.launch();
+// ---- 검토 반영: 누르기 쉬운 크기, 저장이 막힌 브라우저, 저장 실패 알림 ----
+async function assertTapTargets(page) {
+  const small = await page.$$eval(".item-card button, .item-card a, .item-card input[type=checkbox]", (els) =>
+    els
+      .map((el) => el.closest("label") ?? el)
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return { what: el.className || el.tagName, w: Math.round(r.width), h: Math.round(r.height) };
+      })
+      .filter((r) => r.w < 44 || r.h < 44));
+  assert.deepEqual(small, [], "44px보다 작은 버튼");
+}
+
+async function blockedStorage(page, context) {
+  await context.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get() { throw new DOMException("The operation is insecure.", "SecurityError"); },
+    });
+  });
+  await page.goto(BASE);
+  await seen(page, "아직 여행이 없어요");
+  await seen(page, "저장을 막고 있어요");
+}
+
+const LONG_DAY = {
+  version: 1,
+  lastTripId: null,
+  trips: [{
+    id: "t1", name: "긴 하루", start: "2027-03-01", end: "2027-03-01", region: "domestic",
+    days: { "2027-03-01": { notice: "", items: Array.from({ length: 14 }, (_, i) => ({
+      id: `i${i}`, time: "", title: `일정 ${i + 1}`, status: "planned", memo: "", place: "", done: false,
+    })) } },
+  }],
+};
+
+async function saveFailureBanner(page, context, tag) {
+  await context.addInitScript((seed) => {
+    if (!localStorage.getItem("travel-app:v1")) localStorage.setItem("travel-app:v1", seed);
+  }, JSON.stringify(LONG_DAY));
+  await page.goto(new URL("#/trip/t1", BASE).href);
+  await card(page, "일정 14").waitFor();
+  await page.evaluate(() => {
+    Storage.prototype.setItem = function () { throw new DOMException("full", "QuotaExceededError"); };
+  });
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await card(page, "일정 14").getByRole("checkbox", { name: "완료" }).click();
+  const banner = page.locator(".banner-error");
+  await banner.waitFor();
+  const box = await banner.boundingBox();
+  const vp = page.viewportSize();
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-save-failed.png`) });
+  assert.ok(box.y >= 0 && box.y + box.height <= vp.height, `저장 실패 알림이 화면 밖에 있음 (y=${Math.round(box.y)})`);
+}
+
+async function mainFlow(page, context, tag) {
+  await listAndTripForm(page, tag);
+  await schedule(page, tag);
+  await homeScreenBackupOffline(page, context, tag);
+}
+
+const SCENARIOS = [
+  ["기본 흐름", mainFlow],
+  ["저장이 막힌 브라우저", blockedStorage],
+  ["저장 실패 알림", saveFailureBanner],
+];
+
+async function scenario(browser, deviceName, tag, name, fn) {
   const context = await browser.newContext({ ...devices[deviceName], acceptDownloads: true });
   const page = await context.newPage();
   const errors = [];
@@ -200,20 +267,28 @@ async function run(deviceName, tag) {
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("dialog", (d) => d.accept());
   try {
-    await listAndTripForm(page, tag);
-    await schedule(page, tag);
-    await homeScreenBackupOffline(page, context, tag);
+    await fn(page, context, tag);
     assert.deepEqual(errors, [], "페이지 오류");
-    console.log(`PASS ${deviceName}`);
+    console.log(`PASS ${deviceName} · ${name}`);
+    return true;
+  } catch (e) {
+    console.log(`FAIL ${deviceName} · ${name}: ${e.message.split("\n").slice(0, 6).join(" | ")}`);
+    return false;
   } finally {
-    await browser.close();
+    await context.close();
   }
 }
 
 (async () => {
-  for (const [name, tag] of DEVICES) await run(name, tag);
-  console.log("ALL PASS");
-})().catch((e) => {
-  console.error("FAIL", e.message);
-  process.exit(1);
-});
+  const browser = await chromium.launch();
+  let ok = true;
+  try {
+    for (const [deviceName, tag] of DEVICES) {
+      for (const [name, fn] of SCENARIOS) ok = (await scenario(browser, deviceName, tag, name, fn)) && ok;
+    }
+  } finally {
+    await browser.close();
+  }
+  console.log(ok ? "ALL PASS" : "SOME FAILED");
+  process.exit(ok ? 0 : 1);
+})();
