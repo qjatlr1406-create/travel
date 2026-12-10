@@ -44,3 +44,17 @@ export function formatRange(start, end, today) {
   const endText = year(end) === year(start) ? md(end) : `${year(end)}/${md(end)}`;
   return `${startText} ~ ${endText}`;
 }
+
+const dot = (date) => date.replaceAll("-", ".");
+
+/** "2026.12.14 - 12.16", 해가 바뀌면 "2026.12.30 - 2027.01.02", 하루면 "2026.12.14" */
+export function formatRangeDot(start, end) {
+  if (start === end) return dot(start);
+  return `${dot(start)} - ${year(end) === year(start) ? dot(end.slice(5)) : dot(end)}`;
+}
+
+/** "12.14 (월)" */
+export function formatDayDot(date) {
+  const d = new Date(parse(date));
+  return `${dot(date.slice(5))} (${WEEKDAYS[d.getUTCDay()]})`;
+}

@@ -1,0 +1,125 @@
+// 지도와 동선 계산(순수 함수). 구글 객체는 모르고, 숫자와 글자만 다룬다.
+
+const EARTH_R = 6371000;
+const rad = (deg) => (deg * Math.PI) / 180;
+
+/** 두 좌표 사이 직선거리(m), haversine */
+export function distanceMeters(a, b) {
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * EARTH_R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** "153m", 1km부터 "1.5km" */
+export function formatDistance(m) {
+  const rounded = Math.round(m);
+  return rounded < 1000 ? `${rounded}m` : `${(m / 1000).toFixed(1)}km`;
+}
+
+/** 장소를 고정한 일정에만 1부터 번호를 붙인다. 없는 일정은 null */
+export function numberPins(items) {
+  let n = 0;
+  return items.map((item) => (item.pin ? ++n : null));
+}
+
+export const GROUPS = ["sight", "food", "cafe", "shop", "stay", "transit", "etc"];
+export const GROUP_LABELS = { sight: "관광", food: "맛집", cafe: "카페", shop: "쇼핑", stay: "숙소", transit: "교통", etc: "기타" };
+export const GROUP_COLORS = {
+  sight: "#7c3aed", food: "#dc2626", cafe: "#b45309", shop: "#c026d3", stay: "#0369a1", transit: "#475569", etc: "#2f6fed",
+};
+
+// 순서가 중요하다: coffee_shop은 쇼핑(_shop)보다 카페를 먼저 본다.
+const GROUP_RULES = [
+  ["cafe", ["cafe", "coffee_shop", "bakery", "tea_house", "dessert_shop", "ice_cream_shop", "donut_shop", "juice_shop"], []],
+  ["food", ["restaurant", "food", "meal_takeaway", "meal_delivery", "bar", "pub"], ["_restaurant"]],
+  ["stay", ["lodging", "hotel", "hostel", "japanese_inn", "guest_house", "resort_hotel", "motel", "bed_and_breakfast", "inn"], []],
+  ["transit", ["airport", "ferry_terminal", "bus_stop", "taxi_stand"], ["_station"]],
+  ["shop", ["shopping_mall", "department_store", "supermarket", "convenience_store", "market", "store"], ["_store", "_shop"]],
+  ["sight", ["tourist_attraction", "museum", "park", "place_of_worship", "church", "buddhist_temple", "hindu_temple",
+    "shinto_shrine", "mosque", "synagogue", "zoo", "aquarium", "amusement_park", "art_gallery", "historical_landmark",
+    "historical_place", "monument", "observation_deck", "beach", "garden", "castle", "plaza"], ["_park"]],
+];
+
+function groupOf(type) {
+  for (const [group, names, suffixes] of GROUP_RULES) {
+    if (names.includes(type) || suffixes.some((s) => type.endsWith(s))) return group;
+  }
+  return null;
+}
+
+/** 구글 장소 종류를 7개 묶음 중 하나로. 대표 종류를 먼저 보고, 없으면 종류 목록을 앞에서부터 본다. */
+export function categoryGroup(primaryType, types) {
+  for (const type of [primaryType, ...(types ?? [])]) {
+    const group = typeof type === "string" ? groupOf(type) : null;
+    if (group) return group;
+  }
+  return "etc";
+}
+
+/** 주소 구성요소에서 '동네'(구 → 시 → 군)를 고른다 */
+export function pickArea(components) {
+  for (const kind of ["sublocality_level_1", "locality", "administrative_area_level_2"]) {
+    const found = components.find((c) => c.types?.includes(kind));
+    if (found?.text) return found.text;
+  }
+  return "";
+}
+
+export function googlePlaceUrl(pin) {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pin.name)}&query_place_id=${encodeURIComponent(pin.placeId)}`;
+}
+
+/** 앞 장소에서 다음 장소로 가는 대중교통 길찾기 */
+export function googleDirectionsUrl(a, b) {
+  return "https://www.google.com/maps/dir/?api=1" +
+    `&origin=${encodeURIComponent(a.name)}&origin_place_id=${encodeURIComponent(a.placeId)}` +
+    `&destination=${encodeURIComponent(b.name)}&destination_place_id=${encodeURIComponent(b.placeId)}` +
+    "&travelmode=transit";
+}
+
+const MIN_RADIUS = 5000;
+const MAX_RADIUS = 50000; // 구글 검색 기준 원의 최대 반경
+const DEST_RADIUS = 20000;
+const clampRadius = (m) => Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, m));
+
+function pinsAround(pins) {
+  const center = {
+    lat: pins.reduce((s, p) => s + p.lat, 0) / pins.length,
+    lng: pins.reduce((s, p) => s + p.lng, 0) / pins.length,
+  };
+  const far = Math.max(...pins.map((p) => distanceMeters(center, p)));
+  return { center, radiusM: clampRadius(far + MIN_RADIUS) };
+}
+
+/** 장소 검색을 어디 근처부터 할지: 지도 범위 → 여행지 → 그날 핀 → 여행 전체 핀 → 없음 */
+export function searchBias(trip, dayItems, viewport) {
+  if (viewport) {
+    const center = { lat: (viewport.north + viewport.south) / 2, lng: (viewport.east + viewport.west) / 2 };
+    return { center, radiusM: clampRadius(distanceMeters(center, { lat: viewport.north, lng: viewport.east })) };
+  }
+  if (trip.dest) return { center: { lat: trip.dest.lat, lng: trip.dest.lng }, radiusM: DEST_RADIUS };
+  const dayPins = dayItems.filter((i) => i.pin).map((i) => i.pin);
+  if (dayPins.length) return pinsAround(dayPins);
+  const tripPins = Object.values(trip.days).flatMap((d) => d.items).filter((i) => i.pin).map((i) => i.pin);
+  if (tripPins.length) return pinsAround(tripPins);
+  return null;
+}
+
+const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** 구글 좌표는 30일까지만 보관할 수 있다. 30일을 넘었거나 날짜가 틀리면 true */
+export function isStale(fetchedAt, now) {
+  const at = Date.parse(fetchedAt);
+  return Number.isNaN(at) || now - at > KEEP_MS;
+}
+
+export function pinFromPlace(place, now) {
+  const { placeId, name, address, lat, lng, category, group, area } = place;
+  return { provider: "google", placeId, name, address, lat, lng, category, group, area, fetchedAt: new Date(now).toISOString() };
+}
+
+export function destFromPlace(place, now) {
+  const { placeId, name, lat, lng } = place;
+  return { provider: "google", placeId, name, lat, lng, fetchedAt: new Date(now).toISOString() };
+}
