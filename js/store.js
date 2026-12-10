@@ -134,3 +134,55 @@ export function setNotice(state, tripId, date, text) {
 export function defaultDay(trip, today) {
   return isOngoing(trip, today) ? today : trip.start;
 }
+
+const MAP_URLS = {
+  overseas: "https://www.google.com/maps/search/?api=1&query=",
+  domestic: "https://map.naver.com/p/search/",
+};
+
+/** 장소를 지도 앱으로 여는 링크. 국내는 네이버 지도, 해외는 구글 지도. 장소가 없으면 null */
+export function mapUrl(region, place) {
+  const q = (place ?? "").trim();
+  if (!q) return null;
+  return MAP_URLS[region] + encodeURIComponent(q);
+}
+
+export function mapLabel(region) {
+  return region === "domestic" ? "네이버 지도" : "구글 지도";
+}
+
+export function exportJson(state) {
+  return JSON.stringify(state, null, 2);
+}
+
+export function backupFileName(today) {
+  return `travel-backup-${today}.json`;
+}
+
+const isStr = (v) => typeof v === "string";
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+function isValidDay(day) {
+  return isObj(day) && isStr(day.notice) && Array.isArray(day.items)
+    && day.items.every((i) => isObj(i) && isStr(i.id) && isStr(i.title));
+}
+
+function isValidTrip(t) {
+  return isObj(t) && ["id", "name", "start", "end"].every((k) => isStr(t[k]))
+    && REGIONS.includes(t.region) && isObj(t.days) && Object.values(t.days).every(isValidDay);
+}
+
+/** 백업 파일 내용을 상태로 바꾼다. 형식이 틀리면 Error를 던진다. */
+export function importJson(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = null;
+  }
+  const ok = isObj(data) && data.version === 1 && Array.isArray(data.trips)
+    && (data.lastTripId === null || data.lastTripId === undefined || isStr(data.lastTripId))
+    && data.trips.every(isValidTrip);
+  if (!ok) throw new Error("여행 앱 백업 파일이 아니에요");
+  return { ...data, lastTripId: data.lastTripId ?? null };
+}

@@ -1,0 +1,48 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { STORAGE_KEY, load, save } from "../js/storage.js";
+import { emptyState, createTrip } from "../js/store.js";
+
+function fakeStorage(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    map,
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+  };
+}
+
+test("STORAGE_KEY is travel-app:v1", () => {
+  assert.equal(STORAGE_KEY, "travel-app:v1");
+});
+
+test("load with nothing saved gives an empty state and no warning", () => {
+  assert.deepEqual(load(fakeStorage()), { state: emptyState(), warning: null });
+});
+
+test("save then load round-trips the state", () => {
+  const storage = fakeStorage();
+  const { state } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15", region: "domestic" });
+  assert.equal(save(storage, state), true);
+  assert.deepEqual(load(storage), { state, warning: null });
+});
+
+test("load with corrupt data keeps the original aside and warns", () => {
+  const storage = fakeStorage({ [STORAGE_KEY]: "{broken" });
+  const { state, warning } = load(storage);
+  assert.deepEqual(state, emptyState());
+  assert.equal(warning, "저장된 일정을 읽지 못했어요. 원본은 따로 보관해 두었어요.");
+  assert.equal(storage.map.get("travel-app:corrupt"), "{broken");
+});
+
+test("save returns false instead of throwing when storage refuses", () => {
+  const storage = { getItem: () => null, setItem: () => { throw new Error("QuotaExceededError"); } };
+  assert.equal(save(storage, emptyState()), false);
+});
+
+test("load survives a storage whose getItem throws", () => {
+  const storage = { getItem: () => { throw new Error("SecurityError"); }, setItem: () => {} };
+  const { state, warning } = load(storage);
+  assert.deepEqual(state, emptyState());
+  assert.equal(typeof warning, "string");
+});
