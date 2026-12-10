@@ -110,21 +110,33 @@ a { color: inherit; text-decoration: none; }
 .seg input:checked + span { border-color: var(--primary); background: #e7edf9; color: var(--primary); }
 .seg input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
 
-/* ---- 일정 화면 ---- */
-.day-tabs {
-  display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 4px 16px 10px;
-  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+/* ---- 일정 화면 (세로 타임라인) ---- */
+html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
+.trip-view { background: var(--card); }
+.trip-top { background: var(--card); border-bottom: 1px solid var(--line); gap: 2px; padding: 0 4px; min-height: 60px; }
+.trip-top .trip-title { flex: 1; min-width: 0; }
+.trip-top .trip-title h1 { font-size: 17px; line-height: 22px; }
+.trip-dates { font-size: 13px; line-height: 18px; color: var(--muted); }
+
+.day-bar { display: flex; align-items: center; gap: 4px; margin: 10px -16px 0; padding-right: 8px; }
+.day-pills {
+  position: relative; flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto;
+  padding: 0 8px 0 16px; scrollbar-width: none; -webkit-overflow-scrolling: touch;
 }
-.day-tabs::-webkit-scrollbar { display: none; }
-.day-tab {
-  flex: 0 0 auto; min-width: 76px; min-height: 52px; padding: 6px 12px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+.day-pills::-webkit-scrollbar { display: none; }
+.day-pill {
+  flex: 0 0 auto; min-width: 64px; min-height: var(--tap); padding: 0 16px; border-radius: 22px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg); font-size: 15px; font-weight: 700;
 }
-.day-num { font-weight: 800; font-size: 14px; }
-.day-date { font-size: 12px; color: var(--muted); }
-.day-tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
-.day-tab.active .day-date { color: rgba(255, 255, 255, .85); }
+.day-pill[aria-current="page"] { background: var(--primary); color: #fff; }
+.edit-toggle {
+  flex: 0 0 auto; min-width: var(--tap); min-height: var(--tap); padding: 0 8px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  border: 0; background: none; color: var(--primary); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
+}
+.day-heading { font-size: 20px; font-weight: 800; line-height: 26px; margin: 12px 0 8px; }
+.day-heading-date { font-size: 15px; font-weight: 400; color: var(--muted); }
 
 .notice {
   display: flex; align-items: flex-start; gap: 8px; margin: 4px 0 12px;
@@ -137,34 +149,76 @@ a { color: inherit; text-decoration: none; }
   min-height: var(--tap); padding: 0 4px; margin-bottom: 4px; cursor: pointer;
 }
 
-.items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.item-card {
-  display: grid; grid-template-columns: auto 1fr; gap: 4px 10px;
-  background: var(--card); border-radius: var(--radius); padding: 12px 12px 8px;
-  box-shadow: 0 1px 2px rgba(20, 30, 50, .06);
+.timeline { list-style: none; margin: 0; padding: 0; }
+.tl-item { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; border-radius: 12px; }
+/* 번호와 점을 잇는 세로선: 첫 표시에서 시작해 마지막 표시에서 끝난다(표시 가운데는 위에서 26px) */
+.tl-item::before, .tl-gap::before {
+  content: ""; position: absolute; left: 21px; top: 0; bottom: 0; width: 2px; background: var(--line);
 }
-/* 체크박스는 24px로 보이지만 누르는 영역은 44px */
+.tl-item:first-child::before { top: 26px; }
+.tl-item:last-child::before { bottom: auto; height: 26px; }
+.tl-item:only-child::before { display: none; }
+.tl-num, .tl-dot {
+  position: relative; z-index: 1; flex: 0 0 var(--tap); height: var(--tap);
+  display: flex; align-items: center; justify-content: center;
+}
+.tl-num { border: 0; background: none; padding: 0; cursor: pointer; }
+.tl-num-dot {
+  width: 28px; height: 28px; border-radius: 50%; color: #fff; font-size: 14px; font-weight: 800;
+  display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 3px var(--card);
+  font-variant-numeric: tabular-nums;
+}
+.tl-dot::before {
+  content: ""; width: 10px; height: 10px; border-radius: 50%; background: #9aa3b0; box-shadow: 0 0 0 3px var(--card);
+}
+.tl-body { flex: 1; min-width: 0; padding: 11px 0 6px; cursor: pointer; }
+.tl-line1 { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.tl-title { min-width: 0; font-size: 16px; font-weight: 700; line-height: 22px; overflow-wrap: anywhere; }
+.tl-meta { font-size: 13px; line-height: 20px; color: var(--muted); overflow-wrap: anywhere; }
+.tl-memo {
+  font-size: 13px; line-height: 19px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+/* 완료: 회색 제목에 줄. 흰 바탕에서 #6b7584는 대비 4.6:1 */
+.tl-item.done .tl-title { color: var(--muted); text-decoration: line-through; }
+
+.map-btn {
+  flex: 0 0 auto; min-width: var(--tap); min-height: var(--tap); padding: 0 2px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.map-pill { padding: 5px 10px; border-radius: 9px; background: #e9f7f0; color: #0b7d51; font-size: 13px; font-weight: 700; }
+/* 완료 동그라미는 26px로 보이지만 누르는 영역은 44px */
 .check-hit {
-  width: var(--tap); height: var(--tap); margin: -10px -6px 0 -10px;
+  flex: 0 0 var(--tap); width: var(--tap); height: var(--tap);
   display: flex; align-items: center; justify-content: center; cursor: pointer;
 }
-.item-check { width: 24px; height: 24px; margin: 0; accent-color: var(--primary); }
-.item-body { min-width: 0; cursor: pointer; }
-.item-meta { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.item-time { font-weight: 700; font-variant-numeric: tabular-nums; }
-.item-title { font-weight: 700; font-size: 17px; overflow-wrap: anywhere; }
-.item-place { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
-.item-memo { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
-.item-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
-.map-btn {
-  margin-right: auto; min-height: var(--tap); display: inline-flex; align-items: center;
-  padding: 0 12px; border-radius: 10px; background: #e9f7f0; color: #0b7d51; font-weight: 700; font-size: 14px;
+.item-check {
+  -webkit-appearance: none; appearance: none; margin: 0; width: 26px; height: 26px; border-radius: 50%;
+  border: 2px solid #8a94a3; background: var(--card) center / 16px no-repeat; cursor: pointer;
 }
-.icon-btn.small { font-size: 18px; color: var(--muted); background: var(--bg); }
+.item-check:checked {
+  border-color: var(--primary); background-color: var(--primary);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+}
+.item-check:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.tl-edit { flex: 0 0 auto; display: flex; }
+.icon-btn.small { color: var(--muted); padding: 0; }
+.icon-btn.danger { color: var(--danger); }
 .icon-btn:disabled { opacity: .3; cursor: default; }
-.item-card.done { background: #f7f8fa; }
-.item-card.done .item-title, .item-card.done .item-meta, .item-card.done .item-memo, .item-card.done .item-place { opacity: .45; }
-.item-card.done .item-title { text-decoration: line-through; }
+
+.tl-gap { position: relative; padding-left: 52px; }
+.dist-badge { display: inline-flex; align-items: center; min-height: var(--tap); }
+.dist-pill {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
+  background: var(--bg); color: #5b6573; font-size: 12.5px; font-weight: 500;
+}
+
+.fab {
+  position: fixed; z-index: 6; width: 56px; height: 56px; border-radius: 28px; border: 0; cursor: pointer;
+  right: max(calc(16px + env(safe-area-inset-right)), calc(50% - 264px)); bottom: calc(16px + env(safe-area-inset-bottom));
+  display: flex; align-items: center; justify-content: center;
+  background: var(--primary); color: #fff; box-shadow: 0 6px 16px rgba(47, 111, 237, .35);
+}
 
 .tag { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; }
 .tag-confirmed { background: #e3f5ec; color: #0b7d51; }
