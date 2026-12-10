@@ -7,8 +7,8 @@ import {
 
 const osaka = { name: "오사카", start: "2026-12-20", end: "2026-12-23", region: "overseas" };
 
-test("emptyState has version 1, no trips and no last trip", () => {
-  assert.deepEqual(emptyState(), { version: 1, lastTripId: null, trips: [] });
+test("emptyState has version 2, no trips and no last trip", () => {
+  assert.deepEqual(emptyState(), { version: 2, lastTripId: null, trips: [] });
 });
 
 test("validateTrip rejects a blank name", () => {

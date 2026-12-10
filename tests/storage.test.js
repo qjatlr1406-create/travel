@@ -62,3 +62,12 @@ test("openStorage falls back to memory with a warning when the browser blocks st
   assert.equal(save(storage, emptyState()), true);
   assert.deepEqual(load(storage), { state: emptyState(), warning: null });
 });
+
+test("load upgrades data saved by the first version", () => {
+  const v1 = { version: 1, lastTripId: null, trips: [{ id: "a", name: "강릉", start: "2027-02-14", end: "2027-02-14", region: "domestic",
+    days: { "2027-02-14": { notice: "", items: [{ id: "i", title: "카페", time: "", status: "planned", memo: "", place: "안목", done: false }] } } }] };
+  const { state, warning } = load(fakeStorage({ [STORAGE_KEY]: JSON.stringify(v1) }));
+  assert.equal(warning, null);
+  assert.equal(state.version, 2);
+  assert.equal(state.trips[0].days["2027-02-14"].items[0].pin, null);
+});

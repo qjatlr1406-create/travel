@@ -1,5 +1,6 @@
 // 앱 상태를 다루는 순수 함수들. 인자로 받은 상태는 바꾸지 않고 새 상태를 돌려준다.
 import { tripDates } from "./dates.js";
+import { GROUPS, isStale } from "./route.js";
 
 const REGIONS = ["domestic", "overseas"];
 
@@ -8,7 +9,7 @@ const clone = (state) => structuredClone(state);
 const emptyDay = () => ({ notice: "", items: [] });
 
 export function emptyState() {
-  return { version: 1, lastTripId: null, trips: [] };
+  return { version: 2, lastTripId: null, trips: [] };
 }
 
 export function getTrip(state, tripId) {
@@ -30,18 +31,23 @@ function daysFor(start, end, oldDays = {}) {
   return days;
 }
 
-export function createTrip(state, { name, start, end, region }) {
+/** 여행지는 해외 여행에만 둔다. dest를 주지 않으면(undefined) 지금 값을 유지한다. */
+const destFor = (region, dest, current = null) => (region !== "overseas" ? null : dest === undefined ? current : dest ? { ...dest } : null);
+
+export function createTrip(state, { name, start, end, region, dest }) {
   const next = clone(state);
-  const trip = { id: newId(), name: name.trim(), start, end, region, days: daysFor(start, end) };
+  const trip = { id: newId(), name: name.trim(), start, end, region, dest: destFor(region, dest), days: daysFor(start, end) };
   next.trips.push(trip);
   return { state: next, trip: structuredClone(trip) };
 }
 
-export function updateTrip(state, tripId, { name, start, end, region }) {
+export function updateTrip(state, tripId, { name, start, end, region, dest }) {
   const next = clone(state);
   const trip = getTrip(next, tripId);
   if (!trip) return next;
-  Object.assign(trip, { name: name.trim(), start, end, region, days: daysFor(start, end, trip.days) });
+  Object.assign(trip, {
+    name: name.trim(), start, end, region, dest: destFor(region, dest, trip.dest ?? null), days: daysFor(start, end, trip.days),
+  });
   return next;
 }
 
@@ -88,8 +94,10 @@ function withItems(state, tripId, date, fn) {
   return next;
 }
 
-export function addItem(state, tripId, date, { time = "", title = "", status = "planned", memo = "", place = "" }) {
-  const item = { id: newId(), time, title: title.trim(), status, memo, place: place.trim(), done: false };
+export function addItem(state, tripId, date, { time = "", title = "", status = "planned", memo = "", place = "", pin = null }) {
+  const item = {
+    id: newId(), time, title: title.trim(), status, memo, place: pin ? pin.name : place.trim(), done: false, pin: pin ? { ...pin } : null,
+  };
   const next = withItems(state, tripId, date, (items) => items.push(item));
   return { state: next, item: { ...item } };
 }
@@ -122,6 +130,41 @@ export function toggleDone(state, tripId, date, itemId) {
     const item = items.find((i) => i.id === itemId);
     if (item) item.done = !item.done;
   });
+}
+
+/** 일정에 장소를 고정한다. 장소 글자도 고정한 장소 이름으로 맞춘다. */
+export function setPin(state, tripId, date, itemId, pin) {
+  return withItems(state, tripId, date, (items) => {
+    const item = items.find((i) => i.id === itemId);
+    if (item) Object.assign(item, { pin: { ...pin }, place: pin.name });
+  });
+}
+
+/** 고정한 장소와 장소 글자를 모두 지운다 */
+export function clearPin(state, tripId, date, itemId) {
+  return withItems(state, tripId, date, (items) => {
+    const item = items.find((i) => i.id === itemId);
+    if (item) Object.assign(item, { pin: null, place: "" });
+  });
+}
+
+export function setDest(state, tripId, dest) {
+  const next = clone(state);
+  const trip = getTrip(next, tripId);
+  if (trip) trip.dest = dest ? { ...dest } : null;
+  return next;
+}
+
+/** 30일이 지나 구글에서 다시 받아야 하는 여행지와 장소(여행지 먼저, 날짜순, 일정 순서대로) */
+export function stalePins(trip, now) {
+  const out = [];
+  if (trip.dest && isStale(trip.dest.fetchedAt, now)) out.push({ kind: "dest", placeId: trip.dest.placeId });
+  for (const date of Object.keys(trip.days).sort()) {
+    for (const item of trip.days[date].items) {
+      if (item.pin && isStale(item.pin.fetchedAt, now)) out.push({ kind: "pin", date, itemId: item.id, placeId: item.pin.placeId });
+    }
+  }
+  return out;
 }
 
 export function setNotice(state, tripId, date, text) {
@@ -171,6 +214,23 @@ function isDate(v) {
 }
 
 const ITEM_DEFAULTS = { time: "", status: "planned", memo: "", place: "", done: false };
+const inRange = (v, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
+
+/** 구글에서 받은 장소의 필수 칸(여행지와 같은 모양). 틀리면 null */
+function normalizePlace(p) {
+  if (!isObj(p) || p.provider !== "google" || !isStr(p.placeId) || !p.placeId || !isStr(p.name)) return null;
+  if (!inRange(p.lat, -90, 90) || !inRange(p.lng, -180, 180)) return null;
+  if (!isStr(p.fetchedAt) || Number.isNaN(Date.parse(p.fetchedAt))) return null;
+  return { provider: "google", placeId: p.placeId, name: p.name, lat: p.lat, lng: p.lng, fetchedAt: p.fetchedAt };
+}
+
+/** 고정한 장소. 틀리면 null(일정은 살린다), 빠진 글자 칸은 채운다 */
+function normalizePin(p) {
+  const base = normalizePlace(p);
+  if (!base) return null;
+  const text = (v) => (isStr(v) ? v : "");
+  return { ...base, address: text(p.address), category: text(p.category), group: GROUPS.includes(p.group) ? p.group : "etc", area: text(p.area) };
+}
 
 /** 카드 하나를 검사하고 빠진 칸을 채운다. 틀리면 null */
 function normalizeItem(item) {
@@ -178,7 +238,7 @@ function normalizeItem(item) {
   if (["time", "memo", "place"].some((k) => item[k] !== undefined && !isStr(item[k]))) return null;
   if (item.status !== undefined && !Object.hasOwn(STATUS_LABELS, item.status)) return null;
   if (item.done !== undefined && typeof item.done !== "boolean") return null;
-  return { ...ITEM_DEFAULTS, ...item };
+  return { ...ITEM_DEFAULTS, ...item, pin: normalizePin(item.pin) };
 }
 
 /** 여행 하나를 검사하고, 기간 안의 모든 날짜 칸이 있도록 채운다. 틀리면 null */
@@ -193,7 +253,7 @@ function normalizeTrip(trip) {
     if (items.includes(null)) return null;
     days[date] = { notice: day.notice, items };
   }
-  return { ...trip, days };
+  return { ...trip, dest: normalizePlace(trip.dest), days };
 }
 
 /** 백업 파일(또는 저장된 내용)을 상태로 바꾼다. 형식이 틀리면 Error를 던진다. */
@@ -207,9 +267,9 @@ export function importJson(text) {
   } catch {
     fail();
   }
-  if (!isObj(data) || data.version !== 1 || !Array.isArray(data.trips)) fail();
+  if (!isObj(data) || ![1, 2].includes(data.version) || !Array.isArray(data.trips)) fail();
   if (!(data.lastTripId === null || data.lastTripId === undefined || isStr(data.lastTripId))) fail();
   const trips = data.trips.map(normalizeTrip);
   if (trips.includes(null)) fail();
-  return { version: 1, lastTripId: data.lastTripId ?? null, trips };
+  return { version: 2, lastTripId: data.lastTripId ?? null, trips };
 }

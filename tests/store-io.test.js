@@ -38,7 +38,7 @@ test("importJson accepts an empty state", () => {
 });
 
 test("importJson rejects files that are not a travel-app backup", () => {
-  for (const text of ["hello", '{"version":2,"trips":[]}', '{"version":1,"trips":[{"id":1}]}', "null", '{"version":1}']) {
+  for (const text of ["hello", '{"version":3,"trips":[]}', '{"version":1,"trips":[{"id":1}]}', "null", '{"version":1}']) {
     assert.throws(() => importJson(text), { message: "여행 앱 백업 파일이 아니에요" }, text);
   }
 });
@@ -72,5 +72,55 @@ test("importJson rejects cards whose fields have the wrong type", () => {
 test("importJson fills in a card's missing optional fields", () => {
   const days = { "2026-12-20": { notice: "", items: [{ id: "i", title: "t" }] } };
   const item = importJson(backupWith({ ...baseTrip, days })).trips[0].days["2026-12-20"].items[0];
-  assert.deepEqual(item, { id: "i", title: "t", time: "", status: "planned", memo: "", place: "", done: false });
+  assert.deepEqual(item, { id: "i", title: "t", time: "", status: "planned", memo: "", place: "", done: false, pin: null });
+});
+
+const PIN = {
+  provider: "google", placeId: "ChIJhakata", name: "하카타역", address: "주소", lat: 33.5897, lng: 130.4207,
+  category: "기차역", group: "transit", area: "하카타구", fetchedAt: "2026-12-10T00:00:00.000Z",
+};
+const v2With = (itemExtra, tripExtra = {}) => JSON.stringify({
+  version: 2, lastTripId: null,
+  trips: [{ ...baseTrip, ...tripExtra, days: { "2026-12-20": { notice: "", items: [{ id: "i", title: "일정", ...itemExtra }] } } }],
+});
+const firstItem = (state) => state.trips[0].days["2026-12-20"].items[0];
+
+test("importJson upgrades a version 1 backup to version 2 and keeps the ids", () => {
+  const v1 = JSON.stringify({ version: 1, lastTripId: "a", trips: [{ ...baseTrip, days: { "2026-12-20": { notice: "", items: [{ id: "i", title: "일정", place: "오사카성" }] } } }] });
+  const up = importJson(v1);
+  assert.equal(up.version, 2);
+  assert.equal(up.lastTripId, "a");
+  assert.equal(up.trips[0].id, "a");
+  assert.equal(up.trips[0].dest, null);
+  assert.equal(firstItem(up).id, "i");
+  assert.equal(firstItem(up).place, "오사카성");
+  assert.equal(firstItem(up).pin, null);
+});
+
+test("importJson keeps a valid pin and destination", () => {
+  const dest = { provider: "google", placeId: "d", name: "오사카시", lat: 34.69, lng: 135.5, fetchedAt: "2026-12-10T00:00:00.000Z" };
+  const state = importJson(v2With({ pin: PIN, place: "하카타역" }, { dest }));
+  assert.deepEqual(firstItem(state).pin, PIN);
+  assert.deepEqual(state.trips[0].dest, dest);
+});
+
+test("importJson drops a broken pin but keeps the card", () => {
+  for (const bad of [{ lat: "33" }, { lng: 200 }, { placeId: "" }, { provider: "naver" }, { fetchedAt: "언젠가" }, { name: 3 }]) {
+    const state = importJson(v2With({ pin: { ...PIN, ...bad } }));
+    assert.equal(firstItem(state).pin, null, JSON.stringify(bad));
+    assert.equal(firstItem(state).title, "일정");
+  }
+  assert.equal(firstItem(importJson(v2With({ pin: "하카타역" }))).pin, null);
+});
+
+test("importJson fills a pin's missing optional fields", () => {
+  const { address, category, area, ...rest } = PIN;
+  const pin = firstItem(importJson(v2With({ pin: { ...rest, group: "?" } }))).pin;
+  assert.deepEqual(pin, { ...rest, address: "", category: "", area: "", group: "etc" });
+});
+
+test("importJson drops a broken destination but keeps the trip", () => {
+  const state = importJson(v2With({}, { dest: { name: 1 } }));
+  assert.equal(state.trips[0].dest, null);
+  assert.equal(state.trips[0].name, "오사카");
 });
