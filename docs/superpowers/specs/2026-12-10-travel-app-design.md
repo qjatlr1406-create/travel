@@ -70,6 +70,8 @@
 ## 저장과 오프라인
 - 모든 여행을 브라우저 저장소(localStorage)에 JSON 하나로 저장하고, 입력할 때마다 바로 저장한다. 구조: `{ version, lastTripId, trips: [{ id, name, start, end, region: "domestic"|"overseas", days: { "YYYY-MM-DD": { notice, items: [{ id, time, title, status, memo, place, done }] } } }] }`
 - 서비스 워커로 앱 파일을 캐시해서 한 번 열어 두면 데이터 없이도 열린다. 웹 앱 매니페스트로 홈 화면에 추가할 수 있다.
+- **홈 화면 앱처럼 열기(사용자 확인)**: 스토어 앱은 필요 없다. 홈 화면 아이콘으로 열었을 때 주소창과 브라우저 메뉴 없이 전체 화면으로 열려야 한다. 매니페스트에 `display: "standalone"`, 앱 이름 "여행", 아이콘(192·512px PNG)을 넣는다. 아이폰용으로 `apple-touch-icon`(180px)과 `apple-mobile-web-app-capable` 메타 태그도 넣는다. 노치 영역은 `viewport-fit=cover` + safe-area 여백으로 처리한다.
+- **폰 종류는 정하지 않는다(Claude의 판단)**: 아이폰(Safari 공유 → 홈 화면에 추가)과 안드로이드(Chrome 메뉴 → 홈 화면에 추가/앱 설치) 안내를 모두 만든다. 화면 확인도 아이폰·안드로이드 크기 둘 다로 한다.
 - **백업 내보내기/가져오기**(Claude의 판단): 목록 화면의 백업 메뉴에서 전체 여행을 JSON 파일로 내보내고 가져온다. 가져오기는 현재 데이터를 덮어쓰기 전에 확인을 받는다. 아이폰 Safari는 오래 열지 않은 사이트의 데이터를 지울 수 있으니, 홈 화면에 추가해서 쓰고 여행 전에 백업하라는 안내를 넣는다.
 
 ## 기술 선택 (Claude의 판단)
