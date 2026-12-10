@@ -77,3 +77,60 @@ export function sortTrips(trips, today) {
   const past = trips.filter((t) => t.end < today).sort((a, b) => b.start.localeCompare(a.start));
   return { upcoming, past };
 }
+
+export const STATUS_LABELS = { confirmed: "확정", planned: "예정", candidate: "후보", check: "확인 필요" };
+
+/** 바꿀 날의 카드 목록을 새 상태에서 찾아 fn에 넘긴다 */
+function withItems(state, tripId, date, fn) {
+  const next = clone(state);
+  const day = getTrip(next, tripId)?.days[date];
+  if (day) fn(day.items, day);
+  return next;
+}
+
+export function addItem(state, tripId, date, { time = "", title = "", status = "planned", memo = "", place = "" }) {
+  const item = { id: newId(), time, title: title.trim(), status, memo, place: place.trim(), done: false };
+  const next = withItems(state, tripId, date, (items) => items.push(item));
+  return { state: next, item: { ...item } };
+}
+
+export function updateItem(state, tripId, date, itemId, fields) {
+  return withItems(state, tripId, date, (items) => {
+    const item = items.find((i) => i.id === itemId);
+    if (item) Object.assign(item, fields, { id: item.id });
+  });
+}
+
+export function deleteItem(state, tripId, date, itemId) {
+  return withItems(state, tripId, date, (items) => {
+    const i = items.findIndex((it) => it.id === itemId);
+    if (i >= 0) items.splice(i, 1);
+  });
+}
+
+export function moveItem(state, tripId, date, itemId, dir) {
+  return withItems(state, tripId, date, (items) => {
+    const i = items.findIndex((it) => it.id === itemId);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= items.length) return;
+    [items[i], items[j]] = [items[j], items[i]];
+  });
+}
+
+export function toggleDone(state, tripId, date, itemId) {
+  return withItems(state, tripId, date, (items) => {
+    const item = items.find((i) => i.id === itemId);
+    if (item) item.done = !item.done;
+  });
+}
+
+export function setNotice(state, tripId, date, text) {
+  return withItems(state, tripId, date, (_items, day) => {
+    day.notice = text.trim();
+  });
+}
+
+/** 여행 중이면 오늘, 아니면 첫날 */
+export function defaultDay(trip, today) {
+  return isOngoing(trip, today) ? today : trip.start;
+}
