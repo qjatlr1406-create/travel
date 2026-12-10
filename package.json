@@ -1,0 +1,8 @@
+{
+  "name": "travel-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "TZ=Asia/Seoul node --test"
+  }
+}
