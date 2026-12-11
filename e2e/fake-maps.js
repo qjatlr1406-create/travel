@@ -1,7 +1,8 @@
 // 화면 테스트용 가짜 지도. js/maps/google.js와 같은 함수를 내보낸다(구글에 접속하지 않는다).
-// 시험은 window.__fakeMaps.fail = null | "error" | "auth"로 실패를 고르고,
+// 시험은 window.__fakeMaps.fail = null | "error" | "auth" | "timeout"으로 실패를 고르고,
 // 기록(created: 만든 지도 수, searches: [{ query, bias }], details: [placeId])을 읽는다.
-// holdDetails에 약속을 넣으면 placeDetails가 그 약속이 끝날 때까지 기다린다(받는 중인 때를 시험하려고).
+// holdDetails·holdSearch에 약속을 넣으면 placeDetails·searchPlaces가 그 약속이 끝날 때까지 기다린다(받는 중인 때를 시험하려고).
+// arrive()는 기다리기를 그만둔 뒤에 구글 스크립트가 늦게 도착한 것처럼 알린다.
 const log = (window.__fakeMaps ??= {});
 log.fail ??= null;
 log.created ??= 0;
@@ -10,29 +11,44 @@ log.details ??= [];
 
 const PLACES = {
   "하카타역": [
-    { placeId: "ChIJhakata", name: "하카타역", address: "후쿠오카현 후쿠오카시 하카타구 하카타에키추오가이 1-1", lat: 33.5897, lng: 130.4207, category: "기차역", group: "transit", area: "하카타구" },
-    { placeId: "ChIJbusterm", name: "하카타 버스터미널", address: "후쿠오카현 후쿠오카시 하카타구 하카타에키추오가이 2-1", lat: 33.5911, lng: 130.4196, category: "버스 터미널", group: "transit", area: "하카타구" },
-    { placeId: "ChIJjrcity", name: "JR 하카타 시티", address: "후쿠오카현 후쿠오카시 하카타구 하카타에키추오가이 1-1", lat: 33.5903, lng: 130.4199, category: "쇼핑몰", group: "shop", area: "하카타구" },
+    { placeId: "ChIJhakata", name: "하카타역", address: "후쿠오카현 후쿠오카시 하카타구 하카타에키추오가이 1-1", lat: 33.5897, lng: 130.4207, category: "기차역", group: "transit", area: "하카타구", country: "일본" },
+    { placeId: "ChIJbusterm", name: "하카타 버스터미널", address: "후쿠오카현 후쿠오카시 하카타구 하카타에키추오가이 2-1", lat: 33.5911, lng: 130.4196, category: "버스 터미널", group: "transit", area: "하카타구", country: "일본" },
+    { placeId: "ChIJjrcity", name: "JR 하카타 시티", address: "후쿠오카현 후쿠오카시 하카타구 하카타에키추오가이 1-1", lat: 33.5903, lng: 130.4199, category: "쇼핑몰", group: "shop", area: "하카타구", country: "일본" },
   ],
   "캐널시티": [
-    { placeId: "ChIJcanal", name: "캐널시티 하카타", address: "후쿠오카현 후쿠오카시 하카타구 스미요시 1-2", lat: 33.5898, lng: 130.4108, category: "쇼핑몰", group: "shop", area: "하카타구" },
+    { placeId: "ChIJcanal", name: "캐널시티 하카타", address: "후쿠오카현 후쿠오카시 하카타구 스미요시 1-2", lat: 33.5898, lng: 130.4108, category: "쇼핑몰", group: "shop", area: "하카타구", country: "일본" },
   ],
   "이치란": [
-    { placeId: "ChIJichiran", name: "이치란 본점", address: "후쿠오카현 후쿠오카시 하카타구 나카스 5-3-2", lat: 33.5932, lng: 130.4036, category: "라멘 전문점", group: "food", area: "하카타구" },
+    { placeId: "ChIJichiran", name: "이치란 본점", address: "후쿠오카현 후쿠오카시 하카타구 나카스 5-3-2", lat: 33.5932, lng: 130.4036, category: "라멘 전문점", group: "food", area: "하카타구", country: "일본" },
   ],
   "후쿠오카": [
-    { placeId: "ChIJfukuoka", name: "후쿠오카시", address: "일본 후쿠오카현 후쿠오카시", lat: 33.5902, lng: 130.4017, category: "도시", group: "etc", area: "후쿠오카시" },
+    { placeId: "ChIJfukuoka", name: "후쿠오카시", address: "일본 후쿠오카현 후쿠오카시", lat: 33.5902, lng: 130.4017, category: "도시", group: "etc", area: "후쿠오카시", country: "일본" },
+  ],
+  // 띄어쓰기 없는 아주 긴 글자(분류·주소)도 시트를 옆으로 밀지 않는지 보려고
+  "긴이름": [
+    { placeId: "ChIJlong", name: "博多阪急デパ地下スイーツお惣菜フロア特設会場", address: "FukuokaPrefectureFukuokaCityHakataWardHakataekichuogai1-1HakataHankyuB1F", lat: 33.5899, lng: 130.4203, category: "DepartmentStoreFoodHallSweetsAndDelicatessenFloor", group: "shop", area: "HakataWardFukuokaCityFukuokaPrefecture", country: "일본" },
   ],
   "없는곳": [],
 };
 
 const fail = (reason) => Object.assign(new Error(`maps: ${reason}`), { reason });
 const authListeners = new Set();
+const lateListeners = new Set();
 
 export function onAuthFailure(cb) {
   authListeners.add(cb);
   return () => authListeners.delete(cb);
 }
+
+export function onLateArrival(cb) {
+  lateListeners.add(cb);
+  return () => lateListeners.delete(cb);
+}
+
+log.arrive = () => {
+  log.fail = null;
+  for (const cb of lateListeners) cb();
+};
 
 export async function loadMaps(key) {
   await Promise.resolve();
@@ -66,7 +82,13 @@ export function mountMap(el, { onPinTap } = {}) {
     },
     showArea(center) {
       el.dataset.center = `${center.lat},${center.lng}`;
+      delete el.dataset.fit;
       viewport = around(center.lat, center.lng);
+    },
+    fitPoints(points) {
+      el.dataset.fit = points.map((p) => `${p.lat},${p.lng}`).join(";");
+      delete el.dataset.center;
+      viewport = around(points[0].lat, points[0].lng);
     },
     focusPin(id) {
       for (const pin of box.querySelectorAll(".fake-pin")) {
@@ -82,7 +104,7 @@ export function mountMap(el, { onPinTap } = {}) {
 
 export async function searchPlaces(query, bias) {
   log.searches.push({ query, bias });
-  await Promise.resolve();
+  await (log.holdSearch ?? Promise.resolve());
   if (query === "오류") throw fail("error");
   return structuredClone(PLACES[query.trim()] ?? []);
 }

@@ -9,7 +9,7 @@ import {
 import { load, save, openStorage } from "./storage.js";
 import {
   numberPins, distanceMeters, formatDistance, googlePlaceUrl, googleDirectionsUrl, GROUP_COLORS,
-  pinFromPlace, destFromPlace, searchBias,
+  pinFromPlace, destFromPlace, searchBias, dayMapView,
 } from "./route.js";
 import { h, icon, openSheet } from "./ui.js";
 import { mapsStatus, ensureMaps, retryMaps, onMapsChange, mainMap } from "./mapPanel.js";
@@ -134,7 +134,8 @@ function destEditor(dest) {
     if (current && !searching) {
       body.replaceChildren(h("div", { class: "pinned-place" },
         h("span", { class: "pinned-icon", "aria-hidden": "true" }, "📍"),
-        h("div", { class: "pinned-text" }, h("div", { class: "pinned-name" }, current.name)),
+        h("div", { class: "pinned-text" },
+          h("div", { class: "pinned-name" }, [current.name, current.country].filter(Boolean).join(" · "))),
         canSearch && h("button", { class: "text-btn", type: "button", onClick: () => show(true) }, "바꾸기"),
         h("button", { class: "text-btn", type: "button", onClick: () => set(null) }, "지우기")));
     } else if (!canSearch) {
@@ -356,32 +357,22 @@ function mapMessage(trip, mode) {
     mode === "empty" && h("a", { class: "text-btn", href: `#/trip/${trip.id}/edit` }, "여행지 정하기"));
 }
 
-/** 그날 핀과 점선을, 핀이 없으면 여행지를, 그것도 없으면 여행 전체 핀의 가운데를 보여 준다 */
+/** 그날 핀과 점선을, 핀이 없으면 여행지를, 그것도 없으면 여행 전체 핀이 모두 보이게 보여 준다(dayMapView) */
 function updateMap(trip, date) {
-  const items = trip.days[date].items;
-  const nums = numberPins(items);
-  const route = items.flatMap((item, i) => item.pin
-    ? [{ id: item.id, n: nums[i], lat: item.pin.lat, lng: item.pin.lng, group: item.pin.group }]
-    : []);
-  let area = null;
-  if (!route.length) {
-    const pins = trip.dest ? [trip.dest] : tripPins(trip);
-    area = {
-      lat: pins.reduce((s, p) => s + p.lat, 0) / pins.length,
-      lng: pins.reduce((s, p) => s + p.lng, 0) / pins.length,
-    };
-  }
+  const view = dayMapView(trip, date);
+  if (!view) return;
   // 판 높이가 '지도 크게'로 바뀌면 지도 칸 크기도 바뀌므로 다시 맞춘다
-  const key = JSON.stringify([sheetSize === "low", route, area]);
+  const key = JSON.stringify([sheetSize === "low", view]);
   if (key === mapShown) return;
   mapShown = key;
   const { handle } = mainMap();
-  if (route.length) {
-    handle.showRoute(route);
-  } else {
-    handle.showRoute([]);
-    handle.showArea(area, 12);
+  if (view.route) {
+    handle.showRoute(view.route);
+    return;
   }
+  handle.showRoute([]);
+  if (view.center) handle.showArea(view.center, 12);
+  else handle.fitPoints(view.fit);
 }
 
 /** 지도 칸이 화면에 붙고 크기가 정해진 뒤(두 프레임 뒤)에 지도를 맞춘다 */

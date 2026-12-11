@@ -383,9 +383,11 @@ async function overseasTimeline(page, context, tag) {
   const typed = page.locator("#item-a4").getByRole("link", { name: "구글 지도에서 열기" });
   assert.equal(await typed.getAttribute("href"), "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("博多阪急"));
 
-  // 긴 제목·메모도 화면 옆으로 넘치지 않는다
+  // 긴 제목·메모도 화면 옆으로 넘치지 않는다(지도 화면에서는 일정 판이 따로 스크롤되므로 판도 본다)
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `가로로 ${overflow}px 넘침`);
+  const panelOverflow = await page.locator(".sheet-scroll").evaluate((el) => el.scrollWidth - el.clientWidth);
+  assert.ok(panelOverflow <= 0, `일정 판이 가로로 ${panelOverflow}px 넘침`);
   await assertTapTargets(page);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-timeline.png`), fullPage: true });
 
@@ -395,6 +397,12 @@ async function overseasTimeline(page, context, tag) {
   await page.locator("#item-a4").waitFor({ state: "detached" });
   assert.deepEqual(await cardTitles(page), ["하카타역", "점심", "캐널시티 하카타"]);
   assert.equal(await page.locator("li.tl-gap").count(), 1);
+
+  // 여행지가 없는 빈 날: 다른 날에 고정한 장소가 모두 보이게 지도를 맞춘다(핀은 그리지 않는다)
+  await page.locator(".day-pill", { hasText: "Day 2" }).click();
+  await page.waitForFunction((f) => document.querySelector(".map-area [data-fit]")?.dataset.fit === f,
+    `${HAKATA.lat},${HAKATA.lng};${CANAL.lat},${CANAL.lng}`);
+  assert.equal(await page.locator(".map-area .fake-pin").count(), 0);
 }
 
 // ---- 지도 판 (가짜 지도) ----
@@ -559,6 +567,13 @@ async function mapFallbacks(page, context, tag) {
   await page.getByRole("button", { name: "다시 시도" }).click();
   await page.locator(".map-area .fake-pin").first().waitFor();
 
+  // 느린 인터넷: 10초를 넘겨 '불러오지 못했어요'가 된 뒤에 지도가 도착하면 누르지 않아도 지도가 나온다
+  await page.evaluate(() => sessionStorage.setItem("fakeMapsFail", "timeout"));
+  await page.reload();
+  await seen(page, "지도를 불러오지 못했어요");
+  await page.evaluate(() => window.__fakeMaps.arrive());
+  await page.locator(".map-area .fake-pin").first().waitFor();
+
   // 구글이 키를 거절하면
   await page.evaluate(() => sessionStorage.setItem("fakeMapsFail", "auth"));
   await page.reload();
@@ -647,6 +662,30 @@ async function placeSearchFlow(page, context, tag) {
   await addButton.click();
   await searchFor(sheet, "오류");
   await sheet.getByText("검색하지 못했어요. 인터넷 연결을 확인해 주세요.").waitFor();
+
+  // [검색]과 키보드 검색 키를 빨리 여러 번 눌러도 한 번만 찾는다(검색마다 구글 사용량이 쌓인다)
+  await page.evaluate(() => {
+    window.__fakeMaps.holdSearch = new Promise((resolve) => { window.__releaseSearch = resolve; });
+  });
+  const searchesBefore = await page.evaluate(() => window.__fakeMaps.searches.length);
+  await sheet.locator("#place-q").fill("캐널시티");
+  await sheet.getByRole("button", { name: "검색", exact: true }).click();
+  await sheet.getByRole("button", { name: "검색", exact: true }).click();
+  await sheet.locator("#place-q").press("Enter");
+  await page.evaluate(() => {
+    window.__fakeMaps.holdSearch = null;
+    window.__releaseSearch();
+  });
+  await sheet.locator(".place-result").first().waitFor();
+  assert.equal(await page.evaluate(() => window.__fakeMaps.searches.length) - searchesBefore, 1);
+  // 후보가 나오면 키보드를 내린다(아이폰에서 키보드가 후보 목록을 가리지 않게)
+  assert.notEqual(await page.evaluate(() => document.activeElement?.id), "place-q");
+
+  // 띄어쓰기 없는 아주 긴 이름·분류·주소도 시트를 옆으로 밀지 않는다
+  await searchFor(sheet, "긴이름");
+  await sheet.locator(".place-result").first().waitFor();
+  const sheetOverflow = await sheet.evaluate((el) => el.scrollWidth - el.clientWidth);
+  assert.ok(sheetOverflow <= 0, `시트가 가로로 ${sheetOverflow}px 넘침`);
   await sheet.getByRole("button", { name: "취소" }).click();
 
   // 취소하면 아무것도 바뀌지 않는다
@@ -725,7 +764,7 @@ async function tripDestination(page, context, tag) {
   // 도시를 검색해 고른다. 이때 지도를 처음 불러와도 적어 둔 이름은 그대로다
   await searchFor(dest, "후쿠오카");
   await dest.locator(".place-result").first().click();
-  await dest.locator(".pinned-place", { hasText: "후쿠오카시" }).waitFor();
+  await dest.locator(".pinned-place", { hasText: "후쿠오카시 · 일본" }).waitFor({ timeout: 4000 });
   assert.equal(await page.locator("#trip-name").inputValue(), "후쿠오카 가족여행");
   await assertTapTargets(page, ".dest-field .pinned-place button");
   await page.screenshot({ path: path.join(SHOTS, `${tag}-dest.png`) });

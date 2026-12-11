@@ -66,6 +66,11 @@ export function pickArea(components) {
   return "";
 }
 
+/** 주소 구성요소에서 나라 이름(없으면 빈 글자) */
+export function pickCountry(components) {
+  return components.find((c) => c.types?.includes("country"))?.text ?? "";
+}
+
 export function googlePlaceUrl(pin) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pin.name)}&query_place_id=${encodeURIComponent(pin.placeId)}`;
 }
@@ -120,6 +125,23 @@ export function pinFromPlace(place, now) {
 }
 
 export function destFromPlace(place, now) {
-  const { placeId, name, lat, lng } = place;
-  return { provider: "google", placeId, name, lat, lng, fetchedAt: new Date(now).toISOString() };
+  const { placeId, name, lat, lng, country } = place;
+  return { provider: "google", placeId, name, lat, lng, ...(country && { country }), fetchedAt: new Date(now).toISOString() };
+}
+
+/**
+ * 그날 큰 지도에 보여 줄 것: 그날 고정한 장소(번호와 점선) → 없으면 여행지 가운데 →
+ * 여행지도 없으면 여행 전체의 고정 장소가 모두 보이게(그리지는 않는다) → 아무것도 없으면 null
+ */
+export function dayMapView(trip, date) {
+  const items = trip.days[date]?.items ?? [];
+  const nums = numberPins(items);
+  const route = items.flatMap((item, i) => (item.pin
+    ? [{ id: item.id, n: nums[i], lat: item.pin.lat, lng: item.pin.lng, group: item.pin.group }]
+    : []));
+  if (route.length) return { route };
+  if (trip.dest) return { center: { lat: trip.dest.lat, lng: trip.dest.lng } };
+  const fit = Object.keys(trip.days).sort()
+    .flatMap((d) => trip.days[d].items.filter((i) => i.pin).map((i) => ({ lat: i.pin.lat, lng: i.pin.lng })));
+  return fit.length ? { fit } : null;
 }

@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  distanceMeters, formatDistance, numberPins, GROUPS, GROUP_LABELS, GROUP_COLORS, categoryGroup, pickArea,
-  googlePlaceUrl, googleDirectionsUrl, searchBias, isStale, pinFromPlace, destFromPlace,
+  distanceMeters, formatDistance, numberPins, GROUPS, GROUP_LABELS, GROUP_COLORS, categoryGroup, pickArea, pickCountry,
+  googlePlaceUrl, googleDirectionsUrl, searchBias, isStale, pinFromPlace, destFromPlace, dayMapView,
 } from "../js/route.js";
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} ≉ ${b}`);
@@ -63,6 +63,29 @@ test("pickArea prefers the ward, then the city, then the county", () => {
   assert.equal(pickArea([]), "");
 });
 
+test("pickCountry finds the country name, or nothing", () => {
+  assert.equal(pickCountry([
+    { text: "후쿠오카시", types: ["locality", "political"] },
+    { text: "일본", types: ["country", "political"] },
+  ]), "일본");
+  assert.equal(pickCountry([{ text: "후쿠오카시", types: ["locality"] }]), "");
+  assert.equal(pickCountry([]), "");
+});
+
+test("dayMapView: the day's pins in order, else the destination, else every pin of the trip in view", () => {
+  const day = [item("a", pin("a", HAKATA)), item("b"), item("c", pin("c", CANAL))];
+  const t = trip({ "2026-12-14": { notice: "", items: day }, "2026-12-15": { notice: "", items: [] } });
+  assert.deepEqual(dayMapView(t, "2026-12-14"), { route: [
+    { id: "a", n: 1, lat: HAKATA.lat, lng: HAKATA.lng, group: "etc" },
+    { id: "c", n: 2, lat: CANAL.lat, lng: CANAL.lng, group: "etc" },
+  ] });
+  const dest = { provider: "google", placeId: "d", name: "후쿠오카시", lat: 33.5902, lng: 130.4017, fetchedAt: "2026-12-10T00:00:00.000Z" };
+  assert.deepEqual(dayMapView({ ...t, dest }, "2026-12-15"), { center: { lat: 33.5902, lng: 130.4017 } });
+  // 여행지가 없는 빈 날: 다른 날의 핀이 모두 보이게(핀은 그리지 않는다)
+  assert.deepEqual(dayMapView(t, "2026-12-15"), { fit: [{ lat: HAKATA.lat, lng: HAKATA.lng }, { lat: CANAL.lat, lng: CANAL.lng }] });
+  assert.equal(dayMapView(trip({ "2026-12-14": { notice: "", items: [item("b")] } }), "2026-12-14"), null);
+});
+
 test("google links encode the name and keep the place id", () => {
   const a = { name: "이치란 본점 & 라멘 #1", placeId: "ChIJa" };
   const b = { name: "캐널시티", placeId: "ChIJb" };
@@ -114,4 +137,12 @@ test("pinFromPlace and destFromPlace stamp the time they were fetched", () => {
   assert.deepEqual(pinFromPlace(place, now), { provider: "google", ...place, fetchedAt: "2026-12-10T00:00:00.000Z" });
   assert.deepEqual(destFromPlace(place, now),
     { provider: "google", placeId: "p", name: "하카타역", lat: 33.5897, lng: 130.4207, fetchedAt: "2026-12-10T00:00:00.000Z" });
+});
+
+test("destFromPlace keeps the country so the destination reads '후쿠오카시 · 일본'", () => {
+  const city = { placeId: "c", name: "후쿠오카시", lat: 33.5902, lng: 130.4017, country: "일본" };
+  const now = new Date("2026-12-10T00:00:00Z");
+  assert.equal(destFromPlace(city, now).country, "일본");
+  assert.equal("country" in destFromPlace({ ...city, country: "" }, now), false);
+  assert.equal("country" in pinFromPlace({ ...city, country: "일본" }, now), false);
 });

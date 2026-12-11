@@ -119,6 +119,12 @@ test("importJson fills a pin's missing optional fields", () => {
   assert.deepEqual(pin, { ...rest, address: "", category: "", area: "", group: "etc" });
 });
 
+test("importJson keeps a destination's country and drops one that is not text", () => {
+  const dest = { provider: "google", placeId: "d", name: "후쿠오카시", lat: 33.59, lng: 130.4, fetchedAt: "2026-12-10T00:00:00.000Z" };
+  assert.deepEqual(importJson(v2With({}, { dest: { ...dest, country: "일본" } })).trips[0].dest, { ...dest, country: "일본" });
+  assert.deepEqual(importJson(v2With({}, { dest: { ...dest, country: 3 } })).trips[0].dest, dest);
+});
+
 test("importJson drops a broken destination but keeps the trip", () => {
   const state = importJson(v2With({}, { dest: { name: 1 } }));
   assert.equal(state.trips[0].dest, null);

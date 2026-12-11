@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  emptyState, createTrip, updateTrip, getTrip, addItem, setPin, clearPin, setDest, stalePins,
+  emptyState, createTrip, updateTrip, getTrip, addItem, updateItem, setPin, clearPin, setDest, stalePins,
 } from "../js/store.js";
 
 const D1 = "2026-12-14";
@@ -36,6 +36,22 @@ test("setPin replaces the pin and place without touching the old state; clearPin
   const cleared = getTrip(clearPin(pinned, trip.id, D1, r.item.id), trip.id).days[D1].items[0];
   assert.equal(cleared.pin, null);
   assert.equal(cleared.place, "");
+});
+
+test("updateItem drops the pin when only the place text is sent and it no longer names the pinned place", () => {
+  // 국내 일정 시트는 장소 글자만 보낸다(해외에서 고정한 뒤 국내로 바꾼 여행)
+  const { state, trip } = createTrip(emptyState(), { ...fukuoka, region: "domestic" });
+  const r = addItem(state, trip.id, D1, { title: "역", pin: PIN });
+  const itemAfter = (fields) => getTrip(updateItem(r.state, trip.id, D1, r.item.id, fields), trip.id).days[D1].items[0];
+
+  const renamed = itemAfter({ place: "서울역", memo: "" });
+  assert.equal(renamed.pin, null);
+  assert.equal(renamed.place, "서울역");
+  assert.equal(itemAfter({ place: "", memo: "" }).pin, null);
+  assert.deepEqual(itemAfter({ place: "하카타역", memo: "메모" }).pin, PIN);
+  assert.deepEqual(itemAfter({ memo: "장소는 그대로" }).pin, PIN);
+  // 해외 시트처럼 pin을 함께 보내면 그대로 따른다
+  assert.deepEqual(itemAfter({ place: "캐널시티 하카타", pin: PIN2 }).pin, PIN2);
 });
 
 test("createTrip keeps a destination only for overseas trips", () => {

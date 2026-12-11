@@ -333,7 +333,7 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
 }
 .result-text { display: flex; flex-direction: column; min-width: 0; }
 .result-name { font-weight: 700; overflow-wrap: anywhere; }
-.result-meta { font-size: 13px; color: var(--muted); }
+.result-meta { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .result-address { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .place-credit { margin: 0; font-size: 12px; color: var(--muted); text-align: right; }
 .pinned-place, .typed-place {

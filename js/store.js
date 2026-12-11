@@ -105,7 +105,10 @@ export function addItem(state, tripId, date, { time = "", title = "", status = "
 export function updateItem(state, tripId, date, itemId, fields) {
   return withItems(state, tripId, date, (items) => {
     const item = items.find((i) => i.id === itemId);
-    if (item) Object.assign(item, fields, { id: item.id });
+    if (!item) return;
+    // 장소 글자만 왔고(국내 일정 시트) 고정한 장소 이름과 달라졌으면 고정을 푼다: 글자와 지도가 서로 다른 곳을 가리키지 않게
+    const stalePin = !("pin" in fields) && "place" in fields && item.pin && fields.place !== item.pin.name;
+    Object.assign(item, fields, { id: item.id }, stalePin && { pin: null });
   });
 }
 
@@ -232,6 +235,13 @@ function normalizePin(p) {
   return { ...base, address: text(p.address), category: text(p.category), group: GROUPS.includes(p.group) ? p.group : "etc", area: text(p.area) };
 }
 
+/** 여행지. 나라 이름은 있을 때만 둔다("후쿠오카시 · 일본"). 틀리면 null */
+function normalizeDest(p) {
+  const base = normalizePlace(p);
+  if (!base) return null;
+  return isStr(p.country) && p.country ? { ...base, country: p.country } : base;
+}
+
 /** 카드 하나를 검사하고 빠진 칸을 채운다. 틀리면 null */
 function normalizeItem(item) {
   if (!isObj(item) || !isStr(item.id) || !isStr(item.title)) return null;
@@ -253,7 +263,7 @@ function normalizeTrip(trip) {
     if (items.includes(null)) return null;
     days[date] = { notice: day.notice, items };
   }
-  return { ...trip, dest: normalizePlace(trip.dest), days };
+  return { ...trip, dest: normalizeDest(trip.dest), days };
 }
 
 /** 백업 파일(또는 저장된 내용)을 상태로 바꾼다. 형식이 틀리면 Error를 던진다. */

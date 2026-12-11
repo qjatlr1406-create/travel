@@ -1,7 +1,7 @@
 // 구글 지도와 장소 검색. 앱은 이 파일이 내보내는 함수만 부른다.
 // (다음 단계의 카카오 지도도 같은 모양의 파일로 붙이고, 화면 테스트는 이 파일을 가짜로 바꿔 끼운다.)
 // 이 파일은 불러올 때 window·document를 건드리지 않는다. 구글 스크립트는 loadMaps를 부를 때 처음 받는다.
-import { categoryGroup, pickArea, GROUP_LABELS, GROUP_COLORS } from "../route.js";
+import { categoryGroup, pickArea, pickCountry, GROUP_LABELS, GROUP_COLORS } from "../route.js";
 
 const FIELDS = ["id", "displayName", "formattedAddress", "location", "types", "primaryType", "primaryTypeDisplayName", "addressComponents"];
 const TIMEOUT_MS = 10000;
@@ -10,7 +10,10 @@ const CALLBACK = "__travelMapsReady";
 let loading = null; // 불러오는 중이거나 다 불러온 약속(실패하면 비워서 다시 시도할 수 있게)
 let lib = null; // { Map, OverlayView, Polyline, LatLngBounds, SymbolPath, Place }
 let authFailed = false;
+let scriptOnTheWay = false; // 구글 스크립트를 받는 중(10초를 넘겨 기다리기를 그만둔 뒤에도 늦게 올 수 있다)
+let waiting = null; // 지금 기다리는 loadMaps: { arrive, error }
 const authListeners = new Set();
+const lateListeners = new Set();
 
 const fail = (reason) => Object.assign(new Error(`maps: ${reason}`), { reason });
 
@@ -18,6 +21,19 @@ const fail = (reason) => Object.assign(new Error(`maps: ${reason}`), { reason })
 export function onAuthFailure(cb) {
   authListeners.add(cb);
   return () => authListeners.delete(cb);
+}
+
+/** 기다리기를 그만둔(10초) 뒤에 구글 스크립트가 도착하면 cb를 부른다(느린 인터넷). 다음 loadMaps는 도착한 것을 쓴다. */
+export function onLateArrival(cb) {
+  lateListeners.add(cb);
+  return () => lateListeners.delete(cb);
+}
+
+/** 구글 스크립트가 도착해 부르는 콜백. 기다리는 쪽이 없으면 늦게 온 것이다. */
+function arrived() {
+  scriptOnTheWay = false;
+  if (waiting) return waiting.arrive();
+  for (const cb of lateListeners) cb();
 }
 
 async function importAll() {
@@ -33,15 +49,14 @@ export function loadMaps(key) {
   if (authFailed) return Promise.reject(fail("auth"));
   if (loading) return loading;
   loading = new Promise((resolve, reject) => {
-    let script = null;
     let done = false;
     const finish = (err) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      waiting = null;
       if (!err) return resolve();
       loading = null;
-      if (script && !window.google?.maps?.importLibrary) script.remove();
       reject(err);
     };
     const timer = setTimeout(() => finish(fail("timeout")), TIMEOUT_MS);
@@ -55,12 +70,19 @@ export function loadMaps(key) {
       ready(); // 지난번에 늦게 도착한 스크립트가 있으면 다시 받지 않는다
       return;
     }
-    window[CALLBACK] = ready;
-    script = document.createElement("script");
+    waiting = { arrive: ready, error: () => finish(fail("error")) };
+    window[CALLBACK] = arrived;
+    if (scriptOnTheWay) return; // 받는 중인 스크립트를 이어서 기다린다(두 번 넣으면 구글이 오류를 낸다)
+    scriptOnTheWay = true;
+    const script = document.createElement("script");
     script.async = true;
     script.src = "https://maps.googleapis.com/maps/api/js" +
       `?key=${encodeURIComponent(key)}&v=weekly&language=ko&loading=async&callback=${CALLBACK}`;
-    script.onerror = () => finish(fail("error"));
+    script.onerror = () => {
+      scriptOnTheWay = false;
+      script.remove(); // 다음 시도에서 새로 받는다
+      waiting?.error();
+    };
     document.head.append(script);
   });
   return loading;
@@ -150,6 +172,17 @@ export function mountMap(el, { onPinTap } = {}) {
       map.setCenter(latLng(center));
       map.setZoom(zoom);
     },
+    /** 핀은 그리지 않고 points가 모두 보이게 맞춘다(여행지가 없는 빈 날에 여행 전체 장소) */
+    fitPoints(points) {
+      if (points.length === 1) {
+        map.setCenter(latLng(points[0]));
+        map.setZoom(12);
+        return;
+      }
+      const bounds = new lib.LatLngBounds();
+      for (const point of points) bounds.extend(latLng(point));
+      map.fitBounds(bounds, 48);
+    },
     focusPin(id) {
       for (const [pid, pin] of pins) pin.setFocused(pid === id);
       const pin = pins.get(id);
@@ -164,6 +197,7 @@ export function mountMap(el, { onPinTap } = {}) {
 /** 구글 Place 객체를 앱이 쓰는 장소 모양으로 바꾼다 */
 export function toResult(place) {
   const group = categoryGroup(place.primaryType ?? undefined, place.types ?? []);
+  const components = (place.addressComponents ?? []).map((c) => ({ text: c.longText ?? "", types: c.types ?? [] }));
   return {
     placeId: place.id,
     name: place.displayName ?? "",
@@ -172,7 +206,8 @@ export function toResult(place) {
     lng: place.location.lng(),
     category: place.primaryTypeDisplayName || GROUP_LABELS[group],
     group,
-    area: pickArea((place.addressComponents ?? []).map((c) => ({ text: c.longText ?? "", types: c.types ?? [] }))),
+    area: pickArea(components),
+    country: pickCountry(components),
   };
 }
 

@@ -1,6 +1,6 @@
 // 지도 칸: 구글 지도를 언제 불러올지 정하고, 큰 지도(일정 화면)와 작은 지도(일정 시트)를 하나씩만 만들어 다시 쓴다.
 // 지도는 만들 때마다 구글 요금 계산에 들어가므로 화면을 다시 그려도 새로 만들지 않는다.
-import { loadMaps, mountMap, onAuthFailure } from "./maps/google.js";
+import { loadMaps, mountMap, onAuthFailure, onLateArrival } from "./maps/google.js";
 import { GOOGLE_MAPS_KEY } from "./config.js";
 
 let status = "idle"; // idle | loading | ready | offline | error | auth
@@ -19,6 +19,11 @@ function setStatus(next) {
 
 // 구글이 키를 거절하면(지도를 만든 뒤에 알려 오기도 한다)
 onAuthFailure(() => setStatus("auth"));
+
+// 느린 인터넷: 10초를 넘겨 '불러오지 못했어요'가 된 뒤에 지도가 도착하면 [다시 시도]를 누르지 않아도 바로 쓴다
+onLateArrival(() => {
+  if (status === "error") retryMaps();
+});
 
 export const mapsStatus = () => status;
 

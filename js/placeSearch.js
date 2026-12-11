@@ -37,6 +37,7 @@ export function placeSearch({
   const list = h("ul", { class: "place-results" });
   const credit = h("p", { class: "place-credit", hidden: true }, "Google 지도");
   let latest = 0; // 늦게 온 앞선 검색 결과는 버린다
+  let running = null; // 지금 찾는 글자. 같은 글자로 [검색]·검색 키를 빨리 여러 번 눌러도 한 번만 찾는다(구글 사용량)
 
   async function run() {
     const query = input.value.trim();
@@ -44,20 +45,27 @@ export function placeSearch({
       status.textContent = "찾을 장소 이름을 입력해 주세요.";
       return;
     }
+    if (query === running) return;
+    running = query;
     const mine = ++latest;
     status.textContent = "찾는 중…";
     mapSlot.replaceChildren();
     list.replaceChildren();
     credit.hidden = true;
-    let found;
+    let found = null;
     try {
       if (!(await ensureMaps())) throw new Error("maps");
       found = await searchPlaces(query, getBias?.() ?? null);
     } catch {
-      if (mine === latest) status.textContent = "검색하지 못했어요. 인터넷 연결을 확인해 주세요.";
-      return;
+      found = null;
+    } finally {
+      if (mine === latest) running = null;
     }
     if (mine !== latest) return;
+    if (!found) {
+      status.textContent = "검색하지 못했어요. 인터넷 연결을 확인해 주세요.";
+      return;
+    }
     if (!found.length) {
       status.textContent = "찾는 장소가 없어요. 다른 이름으로 검색해 보세요.";
       return;
@@ -76,6 +84,7 @@ export function placeSearch({
           metaOf(place) && h("span", { class: "result-meta" }, metaOf(place)),
           place.address && h("span", { class: "result-address" }, place.address))))));
     credit.hidden = false;
+    input.blur(); // 키보드를 내려 후보 목록이 보이게(아이폰은 검색 키를 눌러도 키보드가 남는다)
   }
 
   // 키보드의 검색 키(Enter): 시트를 저장해 닫지 않고 검색한다. 한글 조합 중의 Enter는 조합을 끝내는 데 쓴다.
