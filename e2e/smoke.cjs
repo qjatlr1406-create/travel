@@ -766,11 +766,26 @@ const DAY1_TEXT = [
   `${LONG_TITLE} - 博多阪急 (기타)`,
 ].join("\n");
 const COPIED = "복사했어요. 카톡에 붙여 넣으세요";
+const DAY1_CHOICE = "Day 1만 · 12월 14일 (월)";
+const TRIP_CHOICE = "여행 전체 · Day 1~3";
+
+// [보내기] → 시트 '보내기'에서 고른다. 고르면 그 시트가 닫히고 그 글을 보낸다(복사가 막히면 '보낼 글' 시트가 새로 열린다)
+async function chooseShare(page, send, label) {
+  await send.click();
+  const sheet = page.locator("dialog[open]", { has: page.locator(".share-choices") });
+  await sheet.locator(".share-choice", { hasText: label }).click();
+  await sheet.waitFor({ state: "detached" });
+}
 
 async function shareDayFlow(page, context, tag) {
   await fakeShare(context);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await seed(context, fukuokaTrip());
+  const data = fukuokaTrip();
+  // Day 3에도 일정 하나(메모는 글에 넣지 않는다). Day 2는 비어 있다
+  data.trips[0].days["2026-12-16"] = { notice: "", items: [
+    { id: "c1", time: "09:30", title: "후쿠오카 공항", category: "transit", status: "planned", memo: "예약번호 777", place: "", done: false, pin: null },
+  ] };
+  await seed(context, data);
   await page.goto(new URL("#/trip/t2", BASE).href);
   await card(page, "캐널시티 하카타").waitFor();
 
@@ -785,25 +800,58 @@ async function shareDayFlow(page, context, tag) {
   assert.ok(headOverflow <= 0, `날 제목 줄이 ${headOverflow}px 넘침`);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-share.png`) });
 
-  // 누르면 폰 공유 창이 그날 글을 받는다. 알림·시트는 없다
+  // 누르면 시트 '보내기': 그날만 / 여행 전체 / 취소. 아직 아무것도 보내지 않았다
   await send.click();
+  const choose = page.locator("dialog[open]");
+  await choose.waitFor();
+  assert.equal(await choose.locator(".sheet-title").innerText(), "보내기");
+  assert.deepEqual(await choose.locator(".share-choice").allInnerTexts(), [DAY1_CHOICE, TRIP_CHOICE]);
+  await assertTapTargets(page, ".share-choice");
+  await assertNoDoubleTapZoom(page, ".share-choice");
+  assert.equal(await page.evaluate(() => window.__shared.length), 0);
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-share-choice.png`) });
+
+  // 그날만: 시트가 닫히고 폰 공유 창이 그날 글을 받는다. 알림은 없다
+  await choose.locator(".share-choice", { hasText: DAY1_CHOICE }).click();
+  await choose.waitFor({ state: "detached" });
   await page.waitForFunction(() => window.__shared.length === 1);
   assert.deepEqual(await page.evaluate(() => window.__shared), [{ text: DAY1_TEXT }]);
   await page.waitForTimeout(300);
   assert.equal(await page.locator(".toast").count(), 0);
   assert.equal(await page.locator("dialog[open]").count(), 0);
 
+  // 여행 전체: 첫 줄은 머리줄과 같은 기간, 일정 없는 Day 2는 빠지고, 메모는 넣지 않는다
+  const period = (await page.locator(".trip-dates").innerText()).split(" · ")[0];
+  const TRIP_TEXT = [
+    `[후쿠오카 여행] ${period}`,
+    "",
+    DAY1_TEXT.replace("[후쿠오카 여행] ", "").replace("\n\n", "\n"),
+    "",
+    "Day 3 · 12월 16일 (수)\n09:30 후쿠오카 공항 (이동)",
+  ].join("\n");
+  await chooseShare(page, send, TRIP_CHOICE);
+  await page.waitForFunction(() => window.__shared.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.__shared[1]), { text: TRIP_TEXT });
+  assert.ok(!TRIP_TEXT.includes("예약번호"), "메모가 들어갔다");
+
+  // [취소]: 아무것도 보내지 않는다
+  await send.click();
+  await choose.getByRole("button", { name: "취소", exact: true }).click();
+  await choose.waitFor({ state: "detached" });
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.__shared.length), 2, "취소했는데 보냈다");
+
   // 사용자가 공유 창을 닫으면(취소) 아무 일도 없다
   await page.evaluate(() => { window.__shareMode = "abort"; });
-  await send.click();
-  await page.waitForFunction(() => window.__shared.length === 2);
+  await chooseShare(page, send, DAY1_CHOICE);
+  await page.waitForFunction(() => window.__shared.length === 3);
   await page.waitForTimeout(300);
   assert.equal(await page.locator(".toast").count(), 0, "취소했는데 알림이 떴다");
   assert.equal(await page.locator("dialog[open]").count(), 0, "취소했는데 시트가 열렸다");
 
   // 공유 창이 취소가 아닌 이유로 열리지 않으면 복사로 넘어간다
   await page.evaluate(() => { window.__shareMode = "denied"; });
-  await send.click();
+  await chooseShare(page, send, DAY1_CHOICE);
   await page.locator(".toast", { hasText: COPIED }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), DAY1_TEXT);
 
@@ -813,7 +861,7 @@ async function shareDayFlow(page, context, tag) {
     document.querySelector(".toast")?.remove();
     await navigator.clipboard.writeText("");
   });
-  await send.click();
+  await chooseShare(page, send, DAY1_CHOICE);
   await page.locator(".toast", { hasText: COPIED }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), DAY1_TEXT);
 
@@ -822,7 +870,7 @@ async function shareDayFlow(page, context, tag) {
     document.querySelector(".toast")?.remove();
     navigator.clipboard.writeText = () => Promise.reject(new DOMException("막힘", "NotAllowedError"));
   });
-  await send.click();
+  await chooseShare(page, send, DAY1_CHOICE);
   const sheet = page.locator("dialog[open]");
   await sheet.waitFor();
   assert.equal(await sheet.locator(".sheet-title").innerText(), "보낼 글");
@@ -841,10 +889,14 @@ async function shareDayFlow(page, context, tag) {
   await page.getByRole("button", { name: "완료", exact: true }).click();
   await send.waitFor();
 
-  // 일정이 없는 날에도 없다
+  // 일정이 없는 날에도 [보내기]는 있고, 시트에는 '여행 전체'만 있다
   await page.locator(".day-pill", { hasText: "Day 2" }).click();
   await page.locator(".day-heading", { hasText: "Day 2" }).waitFor();
-  assert.equal(await page.locator(".share-btn").count(), 0, "일정이 없는 날에 [보내기]가 보인다");
+  await send.click();
+  await choose.waitFor();
+  assert.deepEqual(await choose.locator(".share-choice").allInnerTexts(), [TRIP_CHOICE]);
+  await choose.getByRole("button", { name: "취소", exact: true }).click();
+  await choose.waitFor({ state: "detached" });
 }
 
 // ---- 여행 기간 달력 ----

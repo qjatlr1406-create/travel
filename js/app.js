@@ -21,7 +21,7 @@ import { placeSearch, miniMapBox, metaOf } from "./placeSearch.js";
 import { pickTime } from "./timeWheel.js";
 import { pickRange } from "./rangeCalendar.js";
 import { enableDragSort } from "./dragSort.js";
-import { dayShareText } from "./share.js";
+import { dayShareText, tripShareText } from "./share.js";
 
 const app = document.getElementById("app");
 
@@ -681,12 +681,13 @@ function tripView(trip, route) {
     h("span", { class: "head-label" }, "체크리스트")),
     h("a", { class: "head-btn", href: `#/trip/${trip.id}/edit`, "aria-label": "여행 설정" },
       h("span", { class: "head-tile" }, icon("pencil", 20)), h("span", { class: "head-label" }, "설정")));
-  // 날 제목 줄: 'Day 1'과 흐린 '12월 14일 (월)'. 오른쪽 [보내기]는 그날 일정이 있고 편집 중이 아닐 때만
+  // 날 제목 줄: 'Day 1'과 흐린 '12월 14일 (월)'. 오른쪽 [보내기]는 여행 어느 날에든 일정이 있고 편집 중이 아닐 때만
+  const tripHasItems = dates.some((d) => trip.days[d].items.length > 0);
   const heading = h("div", { class: "day-head" },
     h("h2", { class: "day-heading" },
       `Day ${dates.indexOf(date) + 1}`, " ", h("span", { class: "day-heading-date" }, formatLongDay(date))),
-    items.length > 0 && !editMode && h("button", {
-      class: "share-btn", type: "button", onClick: () => shareDay(trip, date),
+    tripHasItems && !editMode && h("button", {
+      class: "share-btn", type: "button", onClick: () => shareChoice(trip, date, dates),
     }, icon("share", 18), "보내기"));
   const list = items.length
     ? timeline(trip, date, items, mapReady)
@@ -959,14 +960,34 @@ function noticeSheet(trip, date) {
   ]);
 }
 
-// ---- 하루 일정 보내기(카톡 등) ----
+// ---- 보내기(카톡 등): 그날만 또는 여행 전체를 글로 ----
 /**
- * 보고 있는 날을 폰 공유 창으로 보낸다. 사용자가 창을 닫으면(취소) 그만이다.
- * 공유 창이 없거나 열리지 않으면 글을 복사하고, 복사도 안 되면 글이 든 시트를 연다.
- * 폰은 누른 바로 그 순간에만 공유 창을 열어 주므로 글을 먼저 만들고 기다리지 않고 부른다.
+ * [보내기]: 시트 '보내기'에서 그날만(그날 일정이 있을 때)·여행 전체를 고른다.
+ * 고르면 시트를 닫고 바로 보낸다. 폰은 누른 바로 그 순간에만 공유 창을 열어 주므로 기다리지 않고 부른다.
  */
-function shareDay(trip, date) {
-  const text = dayShareText(trip, date);
+function shareChoice(trip, date, dates) {
+  const choice = (label, makeText) => h("button", {
+    class: "btn btn-secondary share-choice", type: "button",
+    onClick: () => {
+      dialog.close();
+      sendText(makeText());
+    },
+  }, label);
+  const dialog = openSheet("보내기", [
+    h("div", { class: "share-choices" },
+      trip.days[date].items.length > 0
+        && choice(`Day ${dates.indexOf(date) + 1}만 · ${formatLongDay(date)}`, () => dayShareText(trip, date)),
+      choice(dates.length > 1 ? `여행 전체 · Day 1~${dates.length}` : "여행 전체", () => tripShareText(trip, todayStr()))),
+  ], [
+    h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),
+  ]);
+}
+
+/**
+ * 글을 폰 공유 창으로 보낸다. 사용자가 창을 닫으면(취소) 그만이다.
+ * 공유 창이 없거나 열리지 않으면 글을 복사하고, 복사도 안 되면 글이 든 시트를 연다.
+ */
+function sendText(text) {
   const copy = () => {
     let writing;
     try {

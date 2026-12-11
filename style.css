@@ -262,6 +262,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0 8px; min-width: 0; }
 .day-head .day-heading { margin: 0; min-width: 0; }
 .share-text { min-height: 180px; }
+.share-choices { display: grid; gap: 10px; }
 .day-heading { font-size: 18px; font-weight: 800; line-height: 24px; margin: 12px 0 8px; }
 .day-heading-date { font-size: 14px; font-weight: 600; color: var(--muted); }
 
