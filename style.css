@@ -194,6 +194,12 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
   color: var(--text); font-size: 11px; font-weight: 700; line-height: 13px;
 }
 .head-btn:focus-visible, .back-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.head-label { white-space: nowrap; } /* '체크리스트' 다섯 글자가 56px 안에서 두 줄로 갈라지지 않게 */
+/* 체크리스트에서 아직 체크하지 않은 수: 아이콘 오른쪽 위에 작게 */
+.head-badge {
+  position: absolute; top: 3px; left: 31px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--primary); color: #fff; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center;
+}
 
 .day-bar { display: flex; align-items: center; gap: 4px; margin: 10px -16px 0; padding-right: 8px; }
 .day-pills {
@@ -577,6 +583,32 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
 .wheel-row.d0 { font-size: 27px; font-weight: 800; color: var(--text); }
 .wheel-row.d1 { font-size: 22px; color: var(--muted); }
 .wheel-row.d2 { color: #8b95a1; }
+
+/* ---- 체크리스트 ---- */
+.checklist-view .trip-title { flex: 1; min-width: 0; }
+.checklist-view .trip-title h1 { line-height: 26px; }
+/* 적는 칸과 [추가]를 한 상자에 */
+.check-add {
+  display: flex; align-items: center; gap: 8px; margin: 8px 0 16px; padding: 5px 5px 5px 16px;
+  background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius);
+}
+.check-add:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59, 91, 253, .16); }
+.check-add input {
+  flex: 1; min-width: 0; min-height: var(--tap); padding: 0; border: 0; outline: none; background: none;
+  font: inherit; font-size: 16px; color: var(--text); -webkit-appearance: none; appearance: none;
+}
+.check-add .btn { width: auto; flex: none; min-height: var(--tap); padding: 0 18px; border-radius: 12px; font-size: 16px; }
+.check-list { list-style: none; margin: 0; padding: 0 4px; background: var(--card); border-radius: var(--radius); }
+.check-row { display: flex; align-items: center; gap: 2px; }
+.check-row + .check-row { border-top: 1px solid var(--line-soft); }
+.check-text {
+  flex: 1; min-width: 0; min-height: 52px; padding: 12px 12px 12px 2px; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: 16px; color: var(--text); text-align: left; overflow-wrap: anywhere;
+}
+.check-text:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 10px; }
+/* 체크한 것: 흐리게, 줄 긋기 */
+.check-list.checked .check-text { color: var(--muted); text-decoration: line-through; }
+.check-list.checked .item-check { opacity: .55; }
 
 /* ---- 백업 ---- */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

@@ -245,6 +245,14 @@ async function schedule(page, tag) {
 const tripNames = (page) => page.locator(".trip-card .trip-name").allInnerTexts();
 
 async function backupRestore(page, context, tag) {
+  // 체크리스트도 백업에 들어간다: 오사카에 하나 적어 둔다
+  await page.goto(new URL("#/", BASE).href);
+  await page.locator(".trip-card", { hasText: "오사카" }).click();
+  await page.locator(".trip-top a.head-btn", { hasText: "체크리스트" }).click();
+  await page.locator("#check-text").fill("여권");
+  await page.locator("#check-text").press("Enter");
+  await page.locator(".check-row", { hasText: "여권" }).waitFor();
+
   // 백업 내보내기
   await page.goto(new URL("#/", BASE).href);
   await page.getByRole("link", { name: "백업" }).click();
@@ -257,6 +265,9 @@ async function backupRestore(page, context, tag) {
   assert.match(download.suggestedFilename(), /^travel-backup-\d{4}-\d{2}-\d{2}\.json$/);
   const backupPath = path.join(SHOTS, `${tag}-backup.json`);
   await download.saveAs(backupPath);
+  const saved = JSON.parse(fs.readFileSync(backupPath, "utf8"));
+  const osakaChecks = saved.trips.find((t) => t.name === "오사카").checklist;
+  assert.deepEqual(osakaChecks.map(({ text, done }) => ({ text, done })), [{ text: "여권", done: false }]);
 
   // 엉뚱한 파일은 거절하고 지금 데이터는 그대로
   await page.locator("#import-file").setInputFiles({ name: "bad.json", mimeType: "application/json", buffer: Buffer.from("hello") });
@@ -277,6 +288,9 @@ async function backupRestore(page, context, tag) {
   await page.waitForURL(/#\/$/);
   await page.locator(".trip-card", { hasText: "오사카" }).waitFor();
   assert.deepEqual((await tripNames(page)).sort(), ["강릉 1박", "오사카"]);
+  // 되돌아온 오사카의 체크리스트도 그대로
+  await page.locator(".trip-card", { hasText: "오사카" }).click();
+  assert.equal(await page.locator(".trip-top a.head-btn", { hasText: "체크리스트" }).getAttribute("aria-label"), "체크리스트, 남은 것 1개");
 }
 
 // ---- 홈 화면 앱과 오프라인: 앱 파일을 폰에 보관해 두고, 인터넷 없이 열어도 목록과 일정이 보인다 ----
@@ -841,8 +855,126 @@ async function longPressDrag(page, context, tag) {
   }
 }
 
+// ---- 체크리스트: 여행마다 살 것·챙길 것을 적고 체크한다 ----
+const checkTexts = (page, which = "todo") =>
+  page.locator(`.check-list${which === "done" ? ".checked" : ":not(.checked)"} .check-text`).allInnerTexts();
+const hasFocus = (loc) => loc.evaluate((el) => el === document.activeElement);
+const checklistLink = (page) => page.locator(".trip-top a.head-btn", { hasText: "체크리스트" });
+
+async function checklist(page, context, tag) {
+  await seed(context, fukuokaTrip()); // 체크리스트 칸이 없는 예전 데이터
+  await page.goto(new URL("#/trip/t2?day=2026-12-15", BASE).href);
+  await checklistLink(page).waitFor();
+  assert.equal(await checklistLink(page).getAttribute("aria-label"), "체크리스트");
+  assert.equal(await page.locator(".head-badge").count(), 0);
+  await assertTapTargets(page);
+  await checklistLink(page).click();
+  await page.waitForURL(/#\/trip\/t2\/list\?day=2026-12-15$/);
+  await page.locator(".checklist-view h1", { hasText: "체크리스트" }).waitFor();
+  assert.equal(await page.locator(".checklist-view .trip-dates").innerText(), "후쿠오카 여행");
+  await seen(page, "살 것이나 챙길 것을 적어 보세요.");
+  const input = page.locator("#check-text");
+  assert.equal(await input.getAttribute("placeholder"), "살 것·챙길 것 적기…");
+
+  // 적고 엔터(또는 [추가]) → 맨 끝에 붙고, 칸은 비워지고, 커서는 남아 바로 다음 것을 적는다
+  await input.fill("동전파스");
+  await input.press("Enter");
+  await page.locator(".check-row", { hasText: "동전파스" }).waitFor();
+  assert.equal(await input.inputValue(), "");
+  assert.ok(await hasFocus(input), "엔터로 추가한 뒤 입력 칸에 커서가 없음");
+  await input.fill("로이스 초콜릿");
+  await page.getByRole("button", { name: "추가", exact: true }).click();
+  await page.locator(".check-row", { hasText: "로이스 초콜릿" }).waitFor();
+  assert.equal(await input.inputValue(), "");
+  assert.ok(await hasFocus(input), "[추가]를 누른 뒤 입력 칸에 커서가 없음");
+  await input.fill("   ");
+  await input.press("Enter");
+  assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 초콜릿"]);
+  assert.equal(await page.locator(".checklist-view .empty").count(), 0);
+  await input.fill("<b>굵게</b>");
+  await input.press("Enter");
+  await input.fill(LONG_MEMO);
+  await input.press("Enter");
+  await page.locator(".check-row").nth(3).waitFor();
+  assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 초콜릿", "<b>굵게</b>", LONG_MEMO]);
+  assert.equal(await page.locator(".check-list b").count(), 0, "적은 글자가 HTML로 그려짐");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(overflow <= 0, `체크리스트가 옆으로 ${overflow}px 넘침`);
+
+  // 동그라미를 누르면 '체크한 것' 아래로(흐리게, 줄 긋기), 다시 누르면 원래 자리로
+  await page.getByRole("checkbox", { name: "동전파스" }).click();
+  await page.locator("h2.group", { hasText: "체크한 것 1" }).waitFor();
+  assert.deepEqual(await checkTexts(page), ["로이스 초콜릿", "<b>굵게</b>", LONG_MEMO]);
+  assert.deepEqual(await checkTexts(page, "done"), ["동전파스"]);
+  assert.ok(await page.getByRole("checkbox", { name: "동전파스" }).isChecked());
+  assert.equal(await page.locator(".check-list.checked .check-text").evaluate((el) => getComputedStyle(el).textDecorationLine), "line-through");
+  await page.getByRole("checkbox", { name: "동전파스" }).click();
+  await page.locator("h2.group").waitFor({ state: "detached" });
+  assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 초콜릿", "<b>굵게</b>", LONG_MEMO]);
+  assert.deepEqual(await checkTexts(page, "done"), []);
+
+  // 글자를 누르면 고치기 시트: 바꿔서 저장, 비우고 저장하면 안내
+  const sheet = page.locator("dialog[open]");
+  await page.getByRole("button", { name: "로이스 초콜릿", exact: true }).click();
+  await sheet.locator(".sheet-title", { hasText: "체크리스트 고치기" }).waitFor();
+  assert.equal(await sheet.locator("#check-edit").inputValue(), "로이스 초콜릿");
+  await assertInputFont(page, TEXT_INPUTS("dialog[open]"));
+  await assertTapTargets(page, "dialog[open] button");
+  await sheet.locator("#check-edit").fill("로이스 생초콜릿");
+  await sheet.getByRole("button", { name: "저장" }).click();
+  await sheet.waitFor({ state: "detached" });
+  assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 생초콜릿", "<b>굵게</b>", LONG_MEMO]);
+  await page.getByRole("button", { name: "로이스 생초콜릿", exact: true }).click();
+  await sheet.locator("#check-edit").fill("");
+  await sheet.getByRole("button", { name: "저장" }).click();
+  await sheet.getByText("내용을 입력해 주세요").waitFor();
+  await sheet.getByRole("button", { name: "취소" }).click();
+  await sheet.waitFor({ state: "detached" });
+  assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 생초콜릿", "<b>굵게</b>", LONG_MEMO]);
+
+  // [삭제]는 한 번 묻는다: '취소'하면 그대로, '확인'하면 사라진다
+  await page.getByRole("button", { name: "<b>굵게</b>", exact: true }).click();
+  page.removeAllListeners("dialog");
+  const asked = new Promise((resolve) => page.once("dialog", (d) => {
+    resolve(d.message());
+    d.dismiss();
+  }));
+  await sheet.getByRole("button", { name: "삭제" }).click();
+  assert.equal(await asked, "'<b>굵게</b>'을(를) 지울까요?");
+  page.on("dialog", (d) => d.accept());
+  assert.equal(await sheet.count(), 1, "삭제를 취소했는데 시트가 닫힘");
+  await sheet.getByRole("button", { name: "삭제" }).click();
+  await sheet.waitFor({ state: "detached" });
+  assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 생초콜릿", LONG_MEMO]);
+
+  // 하나를 체크해 두면 새로 고침해도 그대로
+  await page.getByRole("checkbox", { name: "로이스 생초콜릿" }).click();
+  await page.locator("h2.group", { hasText: "체크한 것 1" }).waitFor();
+  await assertTapTargets(page, ".checklist-view a, .checklist-view button, .checklist-view input[type=checkbox]");
+  await assertInputFont(page, TEXT_INPUTS(".checklist-view"));
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-checklist.png`) });
+  await page.reload();
+  await page.locator("h2.group", { hasText: "체크한 것 1" }).waitFor();
+  assert.deepEqual(await checkTexts(page), ["동전파스", LONG_MEMO]);
+  assert.deepEqual(await checkTexts(page, "done"), ["로이스 생초콜릿"]);
+
+  // ←: 보던 날의 일정 화면으로. 머리줄에 남은 수가 보인다
+  await page.getByRole("link", { name: "일정으로" }).click();
+  await page.waitForURL(/#\/trip\/t2\?day=2026-12-15$/);
+  await checklistLink(page).waitFor();
+  assert.equal(await page.locator(".day-pill[aria-current=page]").innerText(), "Day 2");
+  assert.equal(await checklistLink(page).getAttribute("aria-label"), "체크리스트, 남은 것 2개");
+  assert.equal(await checklistLink(page).locator(".head-badge").innerText(), "2");
+  await assertTapTargets(page);
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-checklist-head.png`) });
+
+  // 없는 여행의 체크리스트 주소는 여행 목록으로
+  await page.goto(new URL("#/trip/nope/list", BASE).href);
+  await page.locator(".trip-card", { hasText: "후쿠오카 여행" }).waitFor();
+}
+
 // ---- 지도 판 (가짜 지도) ----
-const FUKUOKA_CITY = { placeId: "ChIJfukuoka", name: "후쿠오카시", lat: 33.5902, lng: 130.4017 };
+const FUKUOKA_CITY ={ placeId: "ChIJfukuoka", name: "후쿠오카시", lat: 33.5902, lng: 130.4017 };
 
 // t3: 여행지 후쿠오카, Day 1은 장소 없는 일정 6개 뒤에 하카타역(30일 지난 핀)·점심·캐널시티(핀), Day 2는 비어 있다
 // t4: 여행지도 고정 장소도 없는 해외 여행
@@ -1449,6 +1581,7 @@ const SCENARIOS = [
   ["해외 여행 일정", overseasTimeline, { fakeMaps: true }],
   ["다른 날로 옮기기", moveToDay, { fakeMaps: true }],
   ["꾹 눌러 옮기기", longPressDrag, { fakeMaps: true }],
+  ["체크리스트", checklist, { fakeMaps: true }],
   ["지도", mapPanel, { fakeMaps: true }],
   ["지도가 없을 때", mapFallbacks, { fakeMaps: true }],
   ["장소 검색", placeSearchFlow, { fakeMaps: true }],

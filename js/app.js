@@ -7,6 +7,7 @@ import {
   setLastTrip, sortTrips, defaultDay, STATUS_LABELS,
   addItem, updateItem, deleteItem, moveItem, moveItemToDay, reorderItem, toggleDone, setNotice, mapUrl, mapLabel,
   exportJson, importJson, backupFileName, stalePins, setPin, setDest,
+  addCheck, toggleCheck, updateCheck, deleteCheck,
 } from "./store.js";
 import { load, save, openStorage } from "./storage.js";
 import {
@@ -46,7 +47,8 @@ function parseRoute() {
   if (parts[0] === "new") return { name: "new" };
   if (parts[0] === "backup") return { name: "backup" };
   if (parts[0] === "trip" && parts[1]) {
-    return { name: parts[2] === "edit" ? "edit" : "trip", tripId: parts[1], day: params.get("day") };
+    const name = parts[2] === "edit" ? "edit" : parts[2] === "list" ? "checklist" : "trip";
+    return { name, tripId: parts[1], day: params.get("day") };
   }
   return { name: "list" };
 }
@@ -74,6 +76,7 @@ function render({ resetScroll = false } = {}) {
   if (route.name === "new") view = tripForm(null);
   else if (route.name === "edit") view = getTrip(state, route.tripId) ? tripForm(getTrip(state, route.tripId)) : listView();
   else if (route.name === "trip") view = getTrip(state, route.tripId) ? tripView(getTrip(state, route.tripId), route) : listView();
+  else if (route.name === "checklist") view = getTrip(state, route.tripId) ? checklistView(getTrip(state, route.tripId), route) : listView();
   else if (route.name === "backup") view = backupView();
   else view = listView();
   app.replaceChildren(...banners().filter(Boolean), view);
@@ -629,11 +632,19 @@ function tripView(trip, route) {
   const today = todayStr();
   const left = tripCountdown(trip, today);
   const leftText = left.kind === "before" ? ` · D-${left.days}` : left.kind === "during" ? " · 여행 중" : "";
+  const remaining = (trip.checklist ?? []).filter((c) => !c.done).length;
   const header = h("header", { class: "topbar trip-top" },
     h("a", { class: "icon-btn back-btn", href: "#/", "aria-label": "여행 목록" }, icon("back", 24)),
     h("div", { class: "trip-title" },
       h("h1", {}, trip.name),
       h("div", { class: "trip-dates" }, formatPeriod(trip.start, trip.end, today) + leftText)),
+    h("a", {
+      class: "head-btn", href: `#/trip/${trip.id}/list?day=${date}`,
+      "aria-label": remaining > 0 ? `체크리스트, 남은 것 ${remaining}개` : "체크리스트",
+    },
+    icon("checklist", 21),
+    remaining > 0 && h("span", { class: "head-badge", "aria-hidden": "true" }, String(remaining)),
+    h("span", { class: "head-label" }, "체크리스트")),
     h("a", { class: "head-btn", href: `#/trip/${trip.id}/edit`, "aria-label": "여행 설정" },
       icon("pencil", 21), h("span", { class: "head-label" }, "설정")));
   const heading = h("h2", { class: "day-heading" },
@@ -888,6 +899,73 @@ function noticeSheet(trip, date) {
     h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),
     h("button", { class: "btn btn-primary", type: "submit", onClick: onSave }, "저장"),
   ]);
+}
+
+// ---- 체크리스트(여행마다 살 것·챙길 것) ----
+function checklistView(trip, route) {
+  const checks = trip.checklist ?? [];
+  const todo = checks.filter((c) => !c.done);
+  const done = checks.filter((c) => c.done); // 저장 순서 그대로: 체크를 풀면 원래 자리로 돌아간다
+  const input = h("input", {
+    id: "check-text", type: "text", placeholder: "살 것·챙길 것 적기…", "aria-label": "살 것·챙길 것", autocomplete: "off",
+  });
+  const add = (e) => {
+    e.preventDefault();
+    const next = addCheck(state, trip.id, input.value);
+    if (next === state) return; // 빈 글자는 붙이지 않는다
+    commit(next);
+    // 다시 그린 칸에 커서를 둔다. 같은 처리 안이라 폰 자판이 닫히지 않고 바로 다음 것을 적는다
+    app.querySelector("#check-text")?.focus();
+  };
+  const row = (check) => h("li", { class: "check-row" },
+    h("label", { class: "check-hit" },
+      h("input", {
+        class: "item-check", type: "checkbox", checked: check.done, "aria-label": check.text,
+        onChange: () => commit(toggleCheck(state, trip.id, check.id)),
+      })),
+    h("button", { class: "check-text", type: "button", onClick: () => checkSheet(trip, check) }, check.text));
+  const day = trip.days[route.day] ? `?day=${route.day}` : "";
+
+  return h("section", { class: "view checklist-view" },
+    h("header", { class: "topbar" },
+      h("a", { class: "icon-btn back-btn", href: `#/trip/${trip.id}${day}`, "aria-label": "일정으로" }, icon("back", 24)),
+      h("div", { class: "trip-title" },
+        h("h1", {}, "체크리스트"),
+        h("div", { class: "trip-dates" }, trip.name))),
+    h("form", { class: "check-add", onSubmit: add },
+      input,
+      h("button", { class: "btn btn-primary", type: "submit" }, "추가")),
+    checks.length === 0 && h("p", { class: "empty" }, "살 것이나 챙길 것을 적어 보세요."),
+    todo.length > 0 && h("ul", { class: "check-list" }, todo.map(row)),
+    done.length > 0 && h("h2", { class: "group" }, `체크한 것 ${done.length}`),
+    done.length > 0 && h("ul", { class: "check-list checked" }, done.map(row)));
+}
+
+function checkSheet(trip, check) {
+  const error = h("p", { class: "form-error", role: "alert" });
+  let dialog;
+  const onSave = (e) => {
+    e.preventDefault();
+    const text = dialog.querySelector("#check-edit").value;
+    if (!text.trim()) {
+      error.textContent = "내용을 입력해 주세요";
+      return;
+    }
+    dialog.close();
+    commit(updateCheck(state, trip.id, check.id, text));
+  };
+  const remove = () => {
+    if (!confirm(`'${check.text}'을(를) 지울까요?`)) return;
+    dialog.close();
+    commit(deleteCheck(state, trip.id, check.id));
+  };
+  dialog = openSheet("체크리스트 고치기", [
+    h("label", { class: "field" }, "내용", h("input", { id: "check-edit", type: "text", value: check.text, autocomplete: "off" })),
+    error,
+  ], [
+    h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),
+    h("button", { class: "btn btn-primary", type: "submit", onClick: onSave }, "저장"),
+  ], { action: h("button", { class: "sheet-action", type: "button", onClick: remove }, "삭제") });
 }
 
 // ---- 백업 ----
