@@ -63,7 +63,7 @@ test("importJson rejects dates that are not real YYYY-MM-DD dates or run backwar
 });
 
 test("importJson rejects cards whose fields have the wrong type", () => {
-  for (const bad of [{ place: 5 }, { memo: null }, { done: "yes" }, { status: "maybe" }]) {
+  for (const bad of [{ place: 5 }, { memo: null }, { done: "yes" }]) {
     const days = { "2026-12-20": { notice: "", items: [{ id: "i", title: "t", ...bad }] } };
     assert.throws(() => importJson(backupWith({ ...baseTrip, days })), { message: "여행 앱 백업 파일이 아니에요" }, JSON.stringify(bad));
   }
@@ -72,7 +72,7 @@ test("importJson rejects cards whose fields have the wrong type", () => {
 test("importJson fills in a card's missing optional fields", () => {
   const days = { "2026-12-20": { notice: "", items: [{ id: "i", title: "t" }] } };
   const item = importJson(backupWith({ ...baseTrip, days })).trips[0].days["2026-12-20"].items[0];
-  assert.deepEqual(item, { id: "i", title: "t", time: "", status: "planned", memo: "", place: "", done: false, pin: null });
+  assert.deepEqual(item, { id: "i", title: "t", time: "", category: "etc", memo: "", place: "", done: false, pin: null });
 });
 
 const PIN = {
@@ -123,6 +123,23 @@ test("importJson keeps a destination's country and drops one that is not text", 
   const dest = { provider: "google", placeId: "d", name: "후쿠오카시", lat: 33.59, lng: 130.4, fetchedAt: "2026-12-10T00:00:00.000Z" };
   assert.deepEqual(importJson(v2With({}, { dest: { ...dest, country: "일본" } })).trips[0].dest, { ...dest, country: "일본" });
   assert.deepEqual(importJson(v2With({}, { dest: { ...dest, country: 3 } })).trips[0].dest, dest);
+});
+
+test("importJson keeps every item whatever its status and fills the category", () => {
+  const items = [
+    { id: "a", title: "하카타역", status: "confirmed", pin: { ...PIN, group: "food" } },
+    { id: "b", title: "모르는 상태", status: "maybe" },
+    { id: "c", title: "술집", status: "planned", category: "bar" },
+    { id: "d", title: "틀린 카테고리", category: "bogus", pin: { ...PIN, group: "shop" } },
+    { id: "e", title: "숫자 카테고리", category: 5, status: 7 },
+    { id: "f", title: "상태 없음" },
+  ];
+  const state = importJson(JSON.stringify({
+    version: 2, lastTripId: null, trips: [{ ...baseTrip, days: { "2026-12-20": { notice: "", items } } }],
+  }));
+  const out = state.trips[0].days["2026-12-20"].items;
+  assert.deepEqual(out.map((i) => [i.id, i.category]), [["a", "food"], ["b", "etc"], ["c", "bar"], ["d", "shop"], ["e", "etc"], ["f", "etc"]]);
+  assert.ok(out.every((i) => !("status" in i)), "status 칸이 남음");
 });
 
 test("importJson drops a broken destination but keeps the trip", () => {

@@ -86,8 +86,6 @@ export function sortTrips(trips, today) {
   return { upcoming, past };
 }
 
-export const STATUS_LABELS = { confirmed: "확정", planned: "예정", candidate: "후보", check: "확인 필요" };
-
 /** 바꿀 날의 카드 목록을 새 상태에서 찾아 fn에 넘긴다 */
 function withItems(state, tripId, date, fn) {
   const next = clone(state);
@@ -96,9 +94,11 @@ function withItems(state, tripId, date, fn) {
   return next;
 }
 
-export function addItem(state, tripId, date, { time = "", title = "", status = "planned", memo = "", place = "", pin = null }) {
+/** 일정 카테고리(GROUPS 키 하나). 새 일정은 '기타'로 시작한다 */
+export function addItem(state, tripId, date, { time = "", title = "", category = "etc", memo = "", place = "", pin = null }) {
   const item = {
-    id: newId(), time, title: title.trim(), status, memo, place: pin ? pin.name : place.trim(), done: false, pin: pin ? { ...pin } : null,
+    id: newId(), time, title: title.trim(), category: GROUPS.includes(category) ? category : "etc", memo,
+    place: pin ? pin.name : place.trim(), done: false, pin: pin ? { ...pin } : null,
   };
   const next = withItems(state, tripId, date, (items) => items.push(item));
   return { state: next, item: { ...item } };
@@ -279,7 +279,7 @@ function isDate(v) {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
-const ITEM_DEFAULTS = { time: "", status: "planned", memo: "", place: "", done: false };
+const ITEM_DEFAULTS = { time: "", memo: "", place: "", done: false };
 const inRange = (v, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
 
 /** 구글에서 받은 장소의 필수 칸(여행지와 같은 모양). 틀리면 null */
@@ -305,13 +305,19 @@ function normalizeDest(p) {
   return isStr(p.country) && p.country ? { ...base, country: p.country } : base;
 }
 
-/** 카드 하나를 검사하고 빠진 칸을 채운다. 틀리면 null */
+/**
+ * 카드 하나를 검사하고 빠진 칸을 채운다. 틀리면 null.
+ * 예전 상태(status)는 무엇이든 읽고 버린다(일정은 버리지 않는다). 카테고리가 없거나 모르는 값이면
+ * 고정한 장소의 묶음, 그것도 없으면 '기타'로 채운다.
+ */
 function normalizeItem(item) {
   if (!isObj(item) || !isStr(item.id) || !isStr(item.title)) return null;
   if (["time", "memo", "place"].some((k) => item[k] !== undefined && !isStr(item[k]))) return null;
-  if (item.status !== undefined && !Object.hasOwn(STATUS_LABELS, item.status)) return null;
   if (item.done !== undefined && typeof item.done !== "boolean") return null;
-  return { ...ITEM_DEFAULTS, ...item, pin: normalizePin(item.pin) };
+  const { status: _old, ...rest } = item;
+  const pin = normalizePin(item.pin);
+  const category = GROUPS.includes(item.category) ? item.category : pin?.group ?? "etc";
+  return { ...ITEM_DEFAULTS, ...rest, category, pin };
 }
 
 /** 체크리스트: 목록이 아니면 빈 목록, 글자가 없는 항목은 버리고, id가 없으면 만든다 */

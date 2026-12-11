@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   emptyState, createTrip, getTrip, addItem, updateItem, deleteItem, moveItem,
-  toggleDone, setNotice, defaultDay, STATUS_LABELS, moveItemToDay, reorderItem, setPin,
+  toggleDone, setNotice, defaultDay, moveItemToDay, reorderItem, setPin,
 } from "../js/store.js";
 
 const DAY = "2026-12-21";
@@ -22,14 +22,11 @@ function setup() {
 
 const titles = (state, tripId) => getTrip(state, tripId).days[DAY].items.map((i) => i.title);
 
-test("STATUS_LABELS maps the four statuses to Korean", () => {
-  assert.deepEqual(STATUS_LABELS, { confirmed: "확정", planned: "예정", candidate: "후보", check: "확인 필요" });
-});
-
-test("addItem appends with defaults: planned, not done, empty optional fields", () => {
+test("addItem appends with defaults: category etc, no status, not done, empty optional fields", () => {
   const { state, tripId } = setup();
   const item = getTrip(state, tripId).days[DAY].items[0];
-  assert.equal(item.status, "planned");
+  assert.equal(item.category, "etc");
+  assert.equal("status" in item, false);
   assert.equal(item.done, false);
   assert.equal(item.time, "");
   assert.equal(item.memo, "");
@@ -54,13 +51,27 @@ test("toggleDone twice returns to not done", () => {
   assert.equal(getTrip(twice, tripId).days[DAY].items[0].done, false);
 });
 
-test("updateItem keeps id and position", () => {
+test("addItem stores the given category", () => {
+  const { state, tripId } = setup();
+  const { item } = addItem(state, tripId, DAY, { title: "캐널시티", category: "shop" });
+  assert.equal(item.category, "shop");
+  assert.equal(getTrip(addItem(state, tripId, DAY, { title: "x", category: "shop" }).state, tripId).days[DAY].items[3].category, "shop");
+});
+
+test("updateItem keeps id and position and changes the category", () => {
   const { state, tripId, ids } = setup();
-  const next = updateItem(state, tripId, DAY, ids[1], { title: "B2", status: "confirmed" });
+  const next = updateItem(state, tripId, DAY, ids[1], { title: "B2", category: "bar" });
   const items = getTrip(next, tripId).days[DAY].items;
   assert.equal(items[1].id, ids[1]);
   assert.equal(items[1].title, "B2");
-  assert.equal(items[1].status, "confirmed");
+  assert.equal(items[1].category, "bar");
+});
+
+test("setPin (30-day refresh) keeps the category", () => {
+  const { state, tripId, ids } = setup();
+  const bar = updateItem(state, tripId, DAY, ids[0], { category: "bar" });
+  const pinned = setPin(bar, tripId, DAY, ids[0], { ...PIN, group: "food" });
+  assert.equal(getTrip(pinned, tripId).days[DAY].items[0].category, "bar");
 });
 
 test("deleteItem removes one card", () => {
@@ -92,7 +103,7 @@ test("moveItemToDay moves to the end of the other day and keeps id, pin, memo an
   let { state, tripId, ids } = setup();
   state = addItem(state, tripId, NEXT_DAY, { title: "D" }).state;
   state = setPin(state, tripId, DAY, ids[0], PIN);
-  state = updateItem(state, tripId, DAY, ids[0], { memo: "표 사기", status: "confirmed" });
+  state = updateItem(state, tripId, DAY, ids[0], { memo: "표 사기", category: "transit" });
   state = toggleDone(state, tripId, DAY, ids[0]);
   const before = getTrip(state, tripId).days[DAY].items[0];
 

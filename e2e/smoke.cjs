@@ -123,13 +123,15 @@ async function pickTime(page, time) {
   await sheet.waitFor({ state: "detached" });
 }
 
-async function addItem(page, { time, title, status, place, memo }, shot) {
+const checkedCategory = (sheet) => sheet.locator("input[name=category]:checked").getAttribute("value");
+
+async function addItem(page, { time, title, category, place, memo }, shot) {
   await page.getByRole("button", { name: "일정 추가", exact: true }).click();
   const sheet = page.locator("dialog[open]");
   await sheet.waitFor();
   if (time) await pickTime(page, time);
   await sheet.locator("#item-title").fill(title);
-  if (status) await sheet.locator(".seg", { hasText: status }).click();
+  if (category) await sheet.locator(".cat-tile", { hasText: category }).click();
   if (place) await sheet.locator("#item-place").fill(place);
   if (memo) await sheet.locator("#item-memo").fill(memo);
   if (shot) await page.screenshot({ path: shot });
@@ -151,16 +153,22 @@ async function schedule(page, tag) {
   await newSheet.waitFor();
   assert.equal(await newSheet.locator(".sheet-action").count(), 0);
   assert.deepEqual(await newSheet.locator(".sheet-buttons button").allInnerTexts(), ["취소", "저장"]);
+  // 카테고리 8칸(4×2), 새 일정은 '기타'. 국내 일정에는 장소 검색이 없으니 '저절로' 안내도 없다
+  assert.deepEqual(await newSheet.locator(".cat-tile").allInnerTexts(), ["관광", "식사", "카페", "술", "쇼핑", "숙소", "이동", "기타"]);
+  assert.equal(await checkedCategory(newSheet), "etc");
+  assert.equal(await newSheet.getByText("장소를 고르면 저절로 골라져요").count(), 0);
+  assert.equal(await newSheet.getByText("상태").count(), 0, "상태 칸이 남아 있음");
+  await assertTapTargets(page, "dialog[open] .cat-tile");
   await newSheet.getByRole("button", { name: "취소" }).click();
   await newSheet.waitFor({ state: "detached" });
 
-  await addItem(page, { time: "10:00", title: "안목해변 카페", status: "확정", place: "안목해변 & 카페 #1", memo: "<b>굵게</b>" },
+  await addItem(page, { time: "10:00", title: "안목해변 카페", category: "카페", place: "안목해변 & 카페 #1", memo: "<b>굵게</b>" },
     path.join(SHOTS, `${tag}-sheet.png`));
   const cafe = card(page, "안목해변 카페");
-  assert.match(await cafe.innerText(), /확정/);
   assert.equal(await cafe.locator(".tl-meta").innerText(), "안목해변 & 카페 #1");
   assert.equal(await cafe.locator(".tl-time").innerText(), "10:00");
-  assert.equal(await cafe.locator(".tl-chips .tag").innerText(), "확정");
+  assert.equal(await cafe.locator(".cat-chip").innerText(), "카페");
+  assert.equal(await cafe.locator(".tl-dot .cat-circle svg").count(), 1, "카테고리 아이콘 동그라미");
   assert.equal(await cafe.locator(".tl-memo").innerText(), "<b>굵게</b>");
   assert.equal(await cafe.locator(".tl-dot").count(), 1, "고정 장소가 없으면 번호 대신 점");
   const naver = cafe.getByRole("link", { name: "네이버 지도에서 열기" });
@@ -168,6 +176,7 @@ async function schedule(page, tag) {
   assert.equal(await naver.getAttribute("href"), "https://map.naver.com/p/search/" + encodeURIComponent("안목해변 & 카페 #1"));
 
   await addItem(page, { title: "점심" });
+  assert.equal(await card(page, "점심").locator(".cat-chip").innerText(), "기타");
   assert.equal(await card(page, "점심").locator(".map-btn").count(), 0);
   assert.equal(await card(page, "점심").locator(".tl-time").count(), 0, "시간이 없으면 시간 표시도 없다");
   await assertTapTargets(page);
@@ -206,6 +215,16 @@ async function schedule(page, tag) {
   assert.match(await page.locator(".day-heading").innerText(), /^Day 2\s+02\.15 \(월\)$/);
   await tabs.nth(0).click();
   await page.waitForURL(/day=2027-02-14/);
+
+  await card(page, "안목해변 카페").locator(".tl-title").click();
+  assert.equal(await checkedCategory(page.locator("dialog[open]")), "cafe");
+  await page.locator("dialog[open]").locator(".cat-tile", { hasText: "술" }).click();
+  await page.locator("dialog[open]").getByRole("button", { name: "저장" }).click();
+  await page.locator("dialog[open]").waitFor({ state: "detached" });
+  assert.equal(await card(page, "안목해변 카페").locator(".cat-chip").innerText(), "술");
+  await page.reload();
+  await card(page, "안목해변 카페").waitFor();
+  assert.equal(await card(page, "안목해변 카페").locator(".cat-chip").innerText(), "술");
 
   await card(page, "점심").locator(".tl-title").click();
   assert.equal(await page.locator("dialog[open] #item-title").inputValue(), "점심");
@@ -505,7 +524,11 @@ async function overseasTimeline(page, context, tag) {
   assert.equal(await card(page, "하카타역").getByRole("button", { name: "지도에서 1번 보기" }).count(), 1);
   assert.equal(await card(page, "하카타역").locator(".tl-meta").innerText(), "기차역 · 하카타구");
   assert.equal(await card(page, "하카타역").locator(".tl-time").innerText(), "10:00");
-  assert.equal(await card(page, "하카타역").locator(".tl-chips .tag").innerText(), "확정");
+  // 예전 상태(확정·후보)는 사라지고 카테고리가 채워진다: 핀이 있으면 장소 묶음, 없으면 기타
+  assert.equal(await card(page, "하카타역").locator(".cat-chip").innerText(), "이동");
+  assert.equal(await page.locator("#item-a4 .cat-chip").innerText(), "기타");
+  assert.equal(await page.locator(".tag").count(), 0);
+  assert.doesNotMatch(await page.locator(".timeline").innerText(), /확정|후보|예정/);
   assert.equal(await page.locator("#item-a4 .tl-meta").innerText(), "博多阪急");
 
   // 거리 배지: 1번과 2번 사이에 하나, 2번 카드 바로 위, 누르면 구글 길찾기
@@ -687,7 +710,7 @@ async function moveToDay(page, context, tag) {
   assert.deepEqual(await cardTitles(page), ["하카타역"]);
   assert.equal(await moved.locator(".tl-num").innerText(), "1");
   assert.equal(await moved.locator(".tl-time").innerText(), "10:00");
-  assert.equal(await moved.locator(".tl-chips .tag").innerText(), "확정");
+  assert.equal(await moved.locator(".cat-chip").innerText(), "이동", "카테고리가 그대로");
   assert.equal(await moved.locator(".tl-memo").innerText(), "짐 맡기고 출발");
   assert.ok(await moved.getByRole("checkbox", { name: "완료" }).isChecked(), "완료 표시가 그대로");
 
@@ -1051,7 +1074,7 @@ function mapTrips() {
             ...Array.from({ length: 6 }, (_, i) => item(`f${i + 1}`, `자유 일정 ${i + 1}`)),
             item("a1", "하카타역", { place: "하카타역", pin: pin(HAKATA, old) }),
             item("a2", "점심"),
-            item("a3", "캐널시티 하카타", { place: "캐널시티 하카타", pin: pin(CANAL) }),
+            item("a3", "캐널시티 하카타", { place: "캐널시티 하카타", pin: pin(CANAL), category: "bar" }),
           ] },
         },
       },
@@ -1071,6 +1094,9 @@ async function mapPanel(page, context, tag) {
   await pins.first().waitFor();
   assert.match(await page.locator(".trip-view").getAttribute("class"), /\bhas-map\b/);
   assert.deepEqual(await pins.evaluateAll((els) => els.map((el) => `${el.dataset.n}:${el.dataset.id}`)), ["1:a1", "2:a3"]);
+  // 지도 번호 색은 일정의 카테고리(a3은 쇼핑몰 핀이지만 '술'로 고른 일정)
+  assert.deepEqual(await pins.evaluateAll((els) => els.map((el) => el.dataset.group)), ["transit", "bar"]);
+  assert.equal(await card(page, "캐널시티 하카타").locator(".cat-chip").innerText(), "술");
 
   // 30일 지난 좌표는 place_id로 다시 받아 오늘 날짜로 저장한다(한 번만)
   await page.waitForFunction(() => {
@@ -1240,6 +1266,8 @@ async function placeSearchFlow(page, context, tag) {
   await addButton.click();
   await sheet.locator("#place-q").waitFor();
   await sheet.getByText("목록에서 고르면 지도에 번호로 나와요. 고르지 않으면 적은 이름만 저장돼요.").waitFor();
+  await sheet.getByText("장소를 고르면 저절로 골라져요").waitFor();
+  assert.equal(await checkedCategory(sheet), "etc");
   await assertInputFont(page, TEXT_INPUTS("dialog[open]"));
   await searchFor(sheet, "하카타역");
   await sheet.locator(".place-result").nth(2).waitFor();
@@ -1263,6 +1291,7 @@ async function placeSearchFlow(page, context, tag) {
   assert.doesNotMatch(await sheet.innerText(), /📍/u, "그림 문자 대신 선 아이콘");
   assert.equal(await pinned.locator("svg").count(), 1);
   assert.equal(await sheet.locator("#item-title").inputValue(), "하카타역");
+  assert.equal(await checkedCategory(sheet), "transit", "장소를 고르면 카테고리가 저절로 골라진다");
   await sheet.locator(".mini-map-box .fake-pin").first().waitFor();
   assert.equal(await sheet.locator(".mini-map-box .fake-pin").count(), 1);
   await assertTapTargets(page, "dialog[open] .pinned-place button");
@@ -1272,6 +1301,17 @@ async function placeSearchFlow(page, context, tag) {
   await hakata.waitFor();
   assert.equal(await hakata.locator(".tl-num").innerText(), "1");
   assert.equal(await hakata.locator(".tl-meta").innerText(), "기차역 · 하카타구");
+  assert.equal(await hakata.locator(".cat-chip").innerText(), "이동");
+
+  // 고른 장소의 묶음이 '기타'면 사용자가 고른 카테고리를 그대로 둔다
+  await addButton.click();
+  await sheet.locator(".cat-tile", { hasText: "술" }).click();
+  await searchFor(sheet, "후쿠오카");
+  await sheet.locator(".place-result").first().click();
+  await sheet.locator(".pinned-place").waitFor();
+  assert.equal(await checkedCategory(sheet), "bar");
+  await sheet.getByRole("button", { name: "취소" }).click();
+  await sheet.waitFor({ state: "detached" });
 
   // 찾는 곳이 없을 때(키보드의 검색 키로도 찾고, 시트는 닫히지 않는다): 고르지 않고 저장하면 적은 이름이 장소로 남는다
   await addButton.click();
@@ -1336,6 +1376,7 @@ async function placeSearchFlow(page, context, tag) {
   await sheet.locator(".place-result").first().click();
   await sheet.locator(".pinned-place").waitFor();
   assert.equal(await sheet.locator("#item-title").inputValue(), "캐널시티 하카타");
+  assert.equal(await checkedCategory(sheet), "shop");
   // 손으로 고친 제목은 그대로 둔다
   await sheet.locator("#item-title").fill("쇼핑");
   await sheet.getByRole("button", { name: "바꾸기" }).click();
@@ -1523,10 +1564,10 @@ async function timeWheel(page, context, tag) {
   const minute = timeSheet.getByRole("spinbutton", { name: "분" });
   const addButton = page.getByRole("button", { name: "일정 추가", exact: true });
 
-  // 일정 시트 순서: 장소 → 제목 → 날짜·시간 → 상태 → 메모
+  // 일정 시트 순서: 장소 → 제목 → 날짜·시간 → 카테고리 → 메모
   await addButton.click();
   await timeBtn.waitFor();
-  const tops = await page.evaluate(() => ["#item-place", "#item-title", "#item-time-btn", ".segmented.four", "#item-memo"]
+  const tops = await page.evaluate(() => ["#item-place", "#item-title", "#item-time-btn", ".cat-grid", "#item-memo"]
     .map((sel) => document.querySelector(`dialog[open] ${sel}`).getBoundingClientRect().top));
   assert.deepEqual([...tops].sort((a, b) => a - b), tops, `일정 시트 순서가 다름: ${tops}`);
 

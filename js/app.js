@@ -4,14 +4,14 @@ import {
 } from "./dates.js";
 import {
   getTrip, validateTrip, createTrip, updateTrip, daysLostByPeriodChange, deleteTrip,
-  setLastTrip, sortTrips, defaultDay, STATUS_LABELS,
+  setLastTrip, sortTrips, defaultDay,
   addItem, updateItem, deleteItem, moveItem, moveItemToDay, reorderItem, toggleDone, setNotice, mapUrl, mapLabel,
   exportJson, importJson, backupFileName, stalePins, setPin, setDest,
   addCheck, toggleCheck, updateCheck, deleteCheck,
 } from "./store.js";
 import { load, save, openStorage } from "./storage.js";
 import {
-  numberPins, distanceMeters, formatDistance, googlePlaceUrl, googleDirectionsUrl, GROUP_COLORS,
+  numberPins, distanceMeters, formatDistance, googlePlaceUrl, googleDirectionsUrl, GROUPS, GROUP_LABELS, GROUP_COLORS, GROUP_SOFT,
   pinFromPlace, destFromPlace, searchBias, dayMapView,
 } from "./route.js";
 import { h, icon, openSheet, toast } from "./ui.js";
@@ -34,6 +34,19 @@ function commit(next) {
   state = next;
   saveFailed = !save(storage, state);
   render();
+}
+
+// ---- 카테고리 표시: 연한 색 동그라미 안 진한 색 아이콘, 연한 바탕에 진한 글자 이름표 ----
+const catKey = (key) => (GROUPS.includes(key) ? key : "etc");
+/** 카테고리 색을 CSS 변수(--cat 진한 색, --cat-soft 연한 색)로 넘긴다 */
+const catVars = (key) => `--cat: ${GROUP_COLORS[catKey(key)]}; --cat-soft: ${GROUP_SOFT[catKey(key)]}`;
+
+function catCircle(key, iconSize = 22, extraClass = "") {
+  return h("span", { class: `cat-circle${extraClass ? ` ${extraClass}` : ""}`, style: catVars(key) }, icon(`cat-${catKey(key)}`, iconSize));
+}
+
+function catChip(key) {
+  return h("span", { class: "cat-chip", style: catVars(key) }, GROUP_LABELS[catKey(key)]);
 }
 
 const regionBadge = (region) =>
@@ -351,13 +364,13 @@ function distanceGap(from, to) {
 }
 
 function timelineItem(trip, date, item, { n, index, count, mapReady }) {
-  // 번호를 누르면 지도가 그 핀으로 간다(지도가 없으면 누를 수 없다)
+  // 왼쪽 줄에는 카테고리 아이콘 동그라미. 고정한 장소는 번호를 달고, 누르면 지도가 그 핀으로 간다(지도가 없으면 누를 수 없다)
   const marker = n
     ? h("button", {
       class: "tl-num", type: "button", "aria-label": `지도에서 ${n}번 보기`, disabled: !mapReady,
       onClick: () => focusOnMap(item.id),
-    }, h("span", { class: "tl-num-dot", style: `background: ${GROUP_COLORS[item.pin.group]}` }, String(n)))
-    : h("span", { class: "tl-dot" });
+    }, catCircle(item.category), h("span", { class: "tl-num-badge" }, String(n)))
+    : h("span", { class: "tl-dot" }, catCircle(item.category));
   const meta = metaLine(item);
   const link = placeLink(trip, item);
   // 편집 중에는 [지도]와 완료를 숨겨 실수로 누르지 않게 한다
@@ -390,12 +403,10 @@ function timelineItem(trip, date, item, { n, index, count, mapReady }) {
     marker,
     h("div", { class: "tl-card" },
       h("div", { class: "tl-body", onClick: () => itemSheet(trip, date, item) },
+        h("div", { class: "tl-top" }, item.time && h("span", { class: "tl-time" }, item.time), catChip(item.category)),
         h("div", { class: "tl-title" }, item.title),
         meta && h("div", { class: "tl-meta" }, meta),
-        item.memo && h("div", { class: "tl-memo" }, item.memo),
-        h("div", { class: "tl-chips" },
-          item.time && h("span", { class: "tl-time" }, item.time),
-          h("span", { class: `tag tag-${item.status}` }, STATUS_LABELS[item.status] ?? item.status))),
+        item.memo && h("div", { class: "tl-memo" }, item.memo)),
       actions),
   );
 }
@@ -712,7 +723,7 @@ function mainViewport() {
  * 해외 일정의 장소: 검색해서 고정하고, [바꾸기]·[지우기]한다. 저장을 누르기 전에는 시트 안에서만 바뀐다.
  * 검색을 쓸 수 없으면(인터넷 없음·불러오기 실패·키 문제) 1차 글자 칸을 쓰고, 이미 고정한 장소는 그대로 둔다.
  */
-function placeEditor(trip, date, item, titleInput) {
+function placeEditor(trip, date, item, titleInput, onPickGroup) {
   const canSearch = !searchBlocked();
   let pin = item?.pin ? { ...item.pin } : null;
   let typed = pin ? "" : item?.place ?? ""; // 1차처럼 글자로만 적은 장소
@@ -723,6 +734,7 @@ function placeEditor(trip, date, item, titleInput) {
   const onPick = (place) => {
     pin = pinFromPlace(place, new Date());
     typed = "";
+    onPickGroup?.(place.group); // 장소의 묶음으로 카테고리를 저절로 고른다
     // 제목이 비어 있거나 앞서 장소 이름으로 채운 그대로면 새 이름으로 바꾼다
     const title = titleInput.value.trim();
     if (!title || title === autoTitle) {
@@ -743,7 +755,7 @@ function placeEditor(trip, date, item, titleInput) {
       el.replaceChildren(
         h("div", { class: "pinned-place" },
           h("div", { class: "pinned-top" },
-            h("span", { class: "pinned-icon", style: `background: ${GROUP_COLORS[pin.group] ?? GROUP_COLORS.etc}` }, icon("pin", 20)),
+            catCircle(pin.group, 20, "pinned-cat"), // 그 장소의 묶음(아래에서 고른 카테고리와 다를 수 있다)
             h("div", { class: "pinned-text" },
               h("div", { class: "pinned-name" }, pin.name),
               metaOf(pin) && h("div", { class: "pinned-meta" }, metaOf(pin)))),
@@ -788,14 +800,33 @@ function placeEditor(trip, date, item, titleInput) {
   };
 }
 
+/** 일정 시트의 카테고리 4×2 칸(관광·식사·카페·술 / 쇼핑·숙소·이동·기타). 고른 칸은 연한 바탕·진한 테두리·체크 */
+function categoryField(current, autoHint) {
+  const picked = catKey(current);
+  return h("div", { class: "field cat-field", role: "radiogroup", "aria-labelledby": "cat-label" },
+    h("div", { class: "cat-head" },
+      h("span", { id: "cat-label" }, "카테고리"),
+      autoHint && h("span", { class: "cat-hint" }, "장소를 고르면 저절로 골라져요")),
+    h("div", { class: "cat-grid" }, GROUPS.map((key) => h("label", { class: "cat-tile", style: catVars(key) },
+      h("input", { type: "radio", name: "category", value: key, checked: key === picked }),
+      h("span", { class: "cat-face" },
+        catCircle(key, 18),
+        h("span", { class: "cat-name" }, GROUP_LABELS[key]),
+        h("span", { class: "cat-tick", "aria-hidden": "true" }, icon("check", 12)))))));
+}
+
 function itemSheet(trip, date, item) {
   const error = h("p", { class: "form-error", role: "alert" });
-  const statusRadio = (value) => h("label", { class: "seg" },
-    h("input", { type: "radio", name: "status", value, checked: (item?.status ?? "planned") === value }),
-    h("span", {}, STATUS_LABELS[value]));
   const titleInput = h("input", { id: "item-title", type: "text", value: item?.title ?? "", autocomplete: "off" });
-  // 해외 여행은 장소 검색이 맨 위, 국내 여행은 1차 시트 그대로
-  const placePart = trip.region === "overseas" ? placeEditor(trip, date, item, titleInput) : null;
+  // 해외 여행은 장소 검색이 맨 위, 국내 여행은 1차 시트 그대로.
+  // 검색에서 장소를 고르면 그 장소의 묶음으로 카테고리를 바꾼다(묶음이 '기타'면 지금 고른 것을 둔다)
+  const pickCategory = (group) => {
+    if (!GROUPS.includes(group) || group === "etc") return;
+    const radio = catField.querySelector(`input[name=category][value="${group}"]`);
+    if (radio) radio.checked = true;
+  };
+  const placePart = trip.region === "overseas" ? placeEditor(trip, date, item, titleInput, pickCategory) : null;
+  const catField = categoryField(item?.category, Boolean(placePart) && !searchBlocked());
 
   // 날짜: Day 칩 중 하나를 고른다(처음에는 시트를 연 날). 날이 많으면 칩 줄을 옆으로 민다
   const dayText = h("span", { class: "when-date" }, formatDayDot(date));
@@ -828,13 +859,12 @@ function itemSheet(trip, date, item) {
   h("span", { class: "when-label" }, "시간"),
   h("span", { class: "when-right" }, timeValue, icon("chevronRight", 18)));
 
-  // 순서: 장소 → 제목 → 날짜·시간 → 상태 → 메모
+  // 순서: 장소 → 제목 → 날짜·시간 → 카테고리 → 메모
   const body = [
     placePart ? placePart.el : placeTextField(trip, item?.place ?? ""),
     h("label", { class: "field" }, "제목", titleInput),
     h("div", { class: "when-box" }, dayRow, timeRow, timeInput),
-    h("fieldset", { class: "field" }, h("legend", {}, "상태"),
-      h("div", { class: "segmented four" }, Object.keys(STATUS_LABELS).map(statusRadio))),
+    catField,
     h("label", { class: "field" }, "메모 (선택)", h("textarea", { id: "item-memo", value: item?.memo ?? "" })),
     error,
   ];
@@ -846,7 +876,7 @@ function itemSheet(trip, date, item) {
     const fields = {
       title: form.querySelector("#item-title").value.trim(),
       time: form.querySelector("#item-time").value,
-      status: form.querySelector("input[name=status]:checked")?.value ?? "planned",
+      category: form.querySelector("input[name=category]:checked")?.value ?? "etc",
       ...(placePart ? placePart.value() : { place: form.querySelector("#item-place").value.trim() }),
       memo: form.querySelector("#item-memo").value,
     };
