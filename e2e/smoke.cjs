@@ -172,6 +172,7 @@ async function schedule(page, tag) {
   assert.equal(await cafe.locator(".tl-memo").innerText(), "<b>굵게</b>");
   assert.equal(await cafe.locator(".tl-memo b, .tl-memo a").count(), 0, "메모 글은 HTML로 넣지 않는다");
   assert.equal(await cafe.locator(".tl-dot").count(), 1, "고정 장소가 없으면 번호 대신 점");
+  await page.locator(".day-head .share-btn").waitFor(); // 지도 없는 국내 여행에서도 날 제목 줄에 [보내기]
   const naver = cafe.getByRole("link", { name: "네이버 지도에서 열기" });
   assert.equal(await naver.innerText(), "지도");
   assert.equal(await naver.getAttribute("href"), "https://map.naver.com/p/search/" + encodeURIComponent("안목해변 & 카페 #1"));
@@ -319,7 +320,7 @@ async function backupRestore(page, context, tag) {
 // ---- 홈 화면 앱과 오프라인: 앱 파일을 폰에 보관해 두고, 인터넷 없이 열어도 목록과 일정이 보인다 ----
 const NEW_FILES = [
   "js/route.js", "js/config.js", "js/ui.js", "js/mapPanel.js", "js/placeSearch.js", "js/maps/google.js", "js/timeWheel.js",
-  "js/rangeCalendar.js", "js/dragSort.js",
+  "js/rangeCalendar.js", "js/dragSort.js", "js/share.js",
 ];
 
 async function offlineApp(page, context, tag) {
@@ -597,6 +598,113 @@ async function overseasTimeline(page, context, tag) {
   await page.waitForFunction((f) => document.querySelector(".map-area [data-fit]")?.dataset.fit === f,
     `${HAKATA.lat},${HAKATA.lng};${CANAL.lat},${CANAL.lng}`);
   assert.equal(await page.locator(".map-area .fake-pin").count(), 0);
+}
+
+// ---- 카톡 보내기 ----
+// 폰 공유 창은 가짜다: 받은 글을 __shared에 모으고, __shareMode가 ok(보냄)·abort(사용자가 닫음)·denied(열리지 않음)
+async function fakeShare(context) {
+  await context.addInitScript(() => {
+    window.__shareMode = "ok";
+    window.__shared = [];
+    Navigator.prototype.share = function share(data) {
+      window.__shared.push(data);
+      if (window.__shareMode === "abort") return Promise.reject(new DOMException("닫음", "AbortError"));
+      if (window.__shareMode === "denied") return Promise.reject(new DOMException("막힘", "NotAllowedError"));
+      return Promise.resolve();
+    };
+  });
+}
+
+// fukuokaTrip의 Day 1을 보낼 때의 글: 고정한 장소는 그 묶음이 카테고리, 장소 이름이 제목과 다르면 ' - 장소'
+const DAY1_TEXT = [
+  "[후쿠오카 여행] Day 1 · 12월 14일 (월)",
+  "※ 도착하면 호텔에 짐부터 맡기기",
+  "",
+  "10:00 하카타역 (이동)",
+  "12:00 점심 (기타)",
+  "캐널시티 하카타 (쇼핑)",
+  `${LONG_TITLE} - 博多阪急 (기타)`,
+].join("\n");
+const COPIED = "복사했어요. 카톡에 붙여 넣으세요";
+
+async function shareDayFlow(page, context, tag) {
+  await fakeShare(context);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await seed(context, fukuokaTrip());
+  await page.goto(new URL("#/trip/t2", BASE).href);
+  await card(page, "캐널시티 하카타").waitFor();
+
+  // Day 1: 지도 판 안, 날 제목 줄 오른쪽에 [보내기](44px)
+  const send = page.locator(".sheet-scroll .day-head .share-btn");
+  await send.waitFor();
+  assert.equal(await send.innerText(), "보내기");
+  assert.equal(await send.locator("svg").count(), 1, "공유 아이콘");
+  await assertTapTargets(page, ".share-btn");
+  await assertNoDoubleTapZoom(page, ".share-btn");
+  const headOverflow = await page.locator(".day-head").evaluate((el) => el.scrollWidth - el.clientWidth);
+  assert.ok(headOverflow <= 0, `날 제목 줄이 ${headOverflow}px 넘침`);
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-share.png`) });
+
+  // 누르면 폰 공유 창이 그날 글을 받는다. 알림·시트는 없다
+  await send.click();
+  await page.waitForFunction(() => window.__shared.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.__shared), [{ text: DAY1_TEXT }]);
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator(".toast").count(), 0);
+  assert.equal(await page.locator("dialog[open]").count(), 0);
+
+  // 사용자가 공유 창을 닫으면(취소) 아무 일도 없다
+  await page.evaluate(() => { window.__shareMode = "abort"; });
+  await send.click();
+  await page.waitForFunction(() => window.__shared.length === 2);
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator(".toast").count(), 0, "취소했는데 알림이 떴다");
+  assert.equal(await page.locator("dialog[open]").count(), 0, "취소했는데 시트가 열렸다");
+
+  // 공유 창이 취소가 아닌 이유로 열리지 않으면 복사로 넘어간다
+  await page.evaluate(() => { window.__shareMode = "denied"; });
+  await send.click();
+  await page.locator(".toast", { hasText: COPIED }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), DAY1_TEXT);
+
+  // 공유 창이 없는 브라우저(노트북 등): 글을 복사하고 알린다
+  await page.evaluate(async () => {
+    delete Navigator.prototype.share;
+    document.querySelector(".toast")?.remove();
+    await navigator.clipboard.writeText("");
+  });
+  await send.click();
+  await page.locator(".toast", { hasText: COPIED }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), DAY1_TEXT);
+
+  // 복사도 안 되면 '보낼 글' 시트를 열어 길게 눌러 복사하게 한다
+  await page.evaluate(() => {
+    document.querySelector(".toast")?.remove();
+    navigator.clipboard.writeText = () => Promise.reject(new DOMException("막힘", "NotAllowedError"));
+  });
+  await send.click();
+  const sheet = page.locator("dialog[open]");
+  await sheet.waitFor();
+  assert.equal(await sheet.locator(".sheet-title").innerText(), "보낼 글");
+  assert.equal(await sheet.locator("#share-text").inputValue(), DAY1_TEXT);
+  assert.equal(await sheet.locator("#share-text").getAttribute("readonly"), "");
+  await sheet.getByText("길게 눌러 복사하세요").waitFor();
+  assert.equal(await page.locator(".toast").count(), 0);
+  await assertInputFont(page, "#share-text");
+  await sheet.getByRole("button", { name: "닫기", exact: true }).click();
+  await sheet.waitFor({ state: "detached" });
+
+  // 편집 중에는 [보내기]가 없다
+  await page.getByRole("button", { name: "편집", exact: true }).click();
+  await page.locator(".tl-edit").first().waitFor();
+  assert.equal(await page.locator(".share-btn").count(), 0, "편집 중에 [보내기]가 보인다");
+  await page.getByRole("button", { name: "완료", exact: true }).click();
+  await send.waitFor();
+
+  // 일정이 없는 날에도 없다
+  await page.locator(".day-pill", { hasText: "Day 2" }).click();
+  await page.locator(".day-heading", { hasText: "Day 2" }).waitFor();
+  assert.equal(await page.locator(".share-btn").count(), 0, "일정이 없는 날에 [보내기]가 보인다");
 }
 
 // ---- 여행 기간 달력 ----
@@ -1790,6 +1898,7 @@ const SCENARIOS = [
   ["시간 바퀴", timeWheel],
   ["여행 기간", tripPeriod],
   ["해외 여행 일정", overseasTimeline, { fakeMaps: true }],
+  ["카톡 보내기", shareDayFlow, { fakeMaps: true }],
   ["다른 날로 옮기기", moveToDay, { fakeMaps: true }],
   ["꾹 눌러 옮기기", longPressDrag, { fakeMaps: true }],
   ["체크리스트", checklist, { fakeMaps: true }],

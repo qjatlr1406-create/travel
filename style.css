@@ -223,6 +223,16 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
   font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
 }
 .edit-toggle.on { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 800; }
+/* 날 제목 줄: 왼쪽 'Day 1 12.14(월)', 오른쪽 [보내기] 흰 알약 */
+.day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0 8px; min-width: 0; }
+.day-head .day-heading { margin: 0; min-width: 0; }
+.share-btn {
+  flex: 0 0 auto; min-width: var(--tap); min-height: var(--tap); padding: 0 14px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 999px;
+  border: 1.5px solid var(--line); background: var(--card); color: var(--label);
+  font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
+}
+.share-text { min-height: 180px; }
 .day-heading { font-size: 20px; font-weight: 800; line-height: 26px; margin: 12px 0 8px; }
 .day-heading-date { font-size: 15px; font-weight: 400; color: var(--muted); }
 

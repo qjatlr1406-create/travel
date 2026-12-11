@@ -21,6 +21,7 @@ import { placeSearch, miniMapBox, metaOf } from "./placeSearch.js";
 import { pickTime } from "./timeWheel.js";
 import { pickRange } from "./rangeCalendar.js";
 import { enableDragSort } from "./dragSort.js";
+import { dayShareText } from "./share.js";
 
 const app = document.getElementById("app");
 
@@ -671,8 +672,13 @@ function tripView(trip, route) {
     h("span", { class: "head-label" }, "체크리스트")),
     h("a", { class: "head-btn", href: `#/trip/${trip.id}/edit`, "aria-label": "여행 설정" },
       icon("pencil", 21), h("span", { class: "head-label" }, "설정")));
-  const heading = h("h2", { class: "day-heading" },
-    `Day ${dates.indexOf(date) + 1}`, " ", h("span", { class: "day-heading-date" }, formatDayDot(date)));
+  // 날 제목 줄: 오른쪽 [보내기]는 그날 일정이 있고 편집 중이 아닐 때만
+  const heading = h("div", { class: "day-head" },
+    h("h2", { class: "day-heading" },
+      `Day ${dates.indexOf(date) + 1}`, " ", h("span", { class: "day-heading-date" }, formatDayDot(date))),
+    items.length > 0 && !editMode && h("button", {
+      class: "share-btn", type: "button", onClick: () => shareDay(trip, date),
+    }, icon("share", 18), "보내기"));
   const list = items.length
     ? timeline(trip, date, items, mapReady)
     : h("p", { class: "empty" }, "이 날 일정이 아직 없어요.");
@@ -941,6 +947,43 @@ function noticeSheet(trip, date) {
   ], [
     h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),
     h("button", { class: "btn btn-primary", type: "submit", onClick: onSave }, "저장"),
+  ]);
+}
+
+// ---- 하루 일정 보내기(카톡 등) ----
+/**
+ * 보고 있는 날을 폰 공유 창으로 보낸다. 사용자가 창을 닫으면(취소) 그만이다.
+ * 공유 창이 없거나 열리지 않으면 글을 복사하고, 복사도 안 되면 글이 든 시트를 연다.
+ * 폰은 누른 바로 그 순간에만 공유 창을 열어 주므로 글을 먼저 만들고 기다리지 않고 부른다.
+ */
+function shareDay(trip, date) {
+  const text = dayShareText(trip, date);
+  const copy = () => {
+    let writing;
+    try {
+      writing = navigator.clipboard.writeText(text);
+    } catch {
+      writing = Promise.reject(); // 클립보드가 없는 브라우저(주소가 https가 아닐 때 등)
+    }
+    writing.then(() => toast("복사했어요. 카톡에 붙여 넣으세요"), () => shareSheet(text));
+  };
+  if (typeof navigator.share !== "function") {
+    copy();
+    return;
+  }
+  navigator.share({ text }).catch((e) => {
+    if (e?.name !== "AbortError") copy();
+  });
+}
+
+/** 공유도 복사도 안 될 때: 보낼 글을 보여 주고 길게 눌러 복사하게 한다 */
+function shareSheet(text) {
+  const dialog = openSheet("보낼 글", [
+    h("label", { class: "field" }, "카톡에 붙여 넣을 글",
+      h("textarea", { id: "share-text", class: "share-text", readOnly: true, value: text }),
+      h("span", { class: "hint" }, "길게 눌러 복사하세요")),
+  ], [
+    h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "닫기"),
   ]);
 }
 

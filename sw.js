@@ -20,6 +20,7 @@ const FILES = [
   "./js/timeWheel.js",
   "./js/rangeCalendar.js",
   "./js/dragSort.js",
+  "./js/share.js",
   "./icons/icon-180.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
