@@ -21,10 +21,23 @@ export function h(tag, props = {}, ...children) {
 const URL_RE = /https?:\/\/[!#-;=?-~]+/gi;
 const TRAILING = ".,;:!?'\"…";
 const CLOSERS = { ")": "(", "]": "[", "}": "{" };
+const OPENERS = new Set(Object.values(CLOSERS));
 const countOf = (s, ch) => s.split(ch).length - 1;
 
-/** 주소 끝의 문장부호와 짝 없는 닫는 괄호를 떼어 낸다(위키 주소의 '_(city)'처럼 짝이 맞으면 둔다) */
-function trimUrl(url) {
+/** 끝까지 닫히지 않는 첫 여는 괄호 앞에서 자른다('abc(예약)'의 '('는 주소가 아니다). 짝이 맞는 '_(city)'는 둔다 */
+function cutUnclosed(url) {
+  const open = [];
+  for (let i = 0; i < url.length; i++) {
+    const ch = url[i];
+    if (OPENERS.has(ch)) open.push(i);
+    else if (CLOSERS[ch] && open.length && url[open.at(-1)] === CLOSERS[ch]) open.pop();
+  }
+  return open.length ? url.slice(0, open[0]) : url;
+}
+
+/** 주소 끝의 문장부호와 짝 없는 괄호를 떼어 낸다(위키 주소의 '_(city)'처럼 짝이 맞으면 둔다) */
+function trimUrl(whole) {
+  const url = cutUnclosed(whole);
   let end = url.length;
   while (end > 0) {
     const ch = url[end - 1];

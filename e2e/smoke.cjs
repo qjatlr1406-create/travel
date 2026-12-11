@@ -367,6 +367,10 @@ async function offlineApp(page, context, tag) {
   const manifest = await (await page.request.get(new URL("manifest.webmanifest", BASE).href)).json();
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.name, "여행");
+  // 안드로이드 위 상태 줄과 여는 화면도 앱 바탕과 같은 아이보리
+  assert.equal(manifest.theme_color, "#FAF6EF");
+  assert.equal(manifest.background_color, "#FAF6EF");
+  assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"), "#FAF6EF");
   for (const size of [180, 192, 512]) {
     const res = await page.request.get(new URL(`icons/icon-${size}.png`, BASE).href);
     assert.equal(res.status(), 200, `icon-${size}`);

@@ -20,6 +20,19 @@ test("linkParts ends a link at Korean text glued to it", () => {
   assert.deepEqual(linkParts("https://naver.me/abc에서 예약"), [{ url: "https://naver.me/abc" }, { text: "에서 예약" }]);
 });
 
+test("linkParts ends a link before an opening bracket that never closes (a note glued in brackets)", () => {
+  assert.deepEqual(linkParts("https://naver.me/abc(예약)"), [{ url: "https://naver.me/abc" }, { text: "(예약)" }]);
+  assert.deepEqual(linkParts("https://naver.me/abc(3시 예약)"), [{ url: "https://naver.me/abc" }, { text: "(3시 예약)" }]);
+  assert.deepEqual(linkParts("https://booking.com/h/xyz(2박)"), [{ url: "https://booking.com/h/xyz" }, { text: "(2박)" }]);
+  assert.deepEqual(linkParts("https://a.com/x[1번]"), [{ url: "https://a.com/x" }, { text: "[1번]" }]);
+  assert.deepEqual(linkParts("https://a.com/x.(예약)"), [{ url: "https://a.com/x" }, { text: ".(예약)" }]);
+  // 짝이 맞는 괄호는 주소에 남는다
+  assert.deepEqual(linkParts("https://en.wikipedia.org/wiki/Fukuoka_(city)(위키)"),
+    [{ url: "https://en.wikipedia.org/wiki/Fukuoka_(city)" }, { text: "(위키)" }]);
+  // 떼고 나니 '://' 뒤가 비면 링크가 아니다
+  assert.deepEqual(linkParts("https://(예약)"), [{ text: "https://(예약)" }]);
+});
+
 test("linkParts ends a link at quotes, angle brackets and line breaks", () => {
   assert.deepEqual(linkParts('<https://a.com/x> "https://b.com"'),
     [{ text: "<" }, { url: "https://a.com/x" }, { text: '> "' }, { url: "https://b.com" }, { text: '"' }]);
