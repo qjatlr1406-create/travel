@@ -86,7 +86,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .pill-btn {
   flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 14px;
   border: 0; border-radius: 14px; background: var(--soft); color: var(--text);
-  font-size: 14px; font-weight: 700;
+  font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
 }
 .pill-btn:focus-visible { outline: none; box-shadow: var(--focus); }
 .list-view .group { margin: 24px 0 10px; }
@@ -263,6 +263,27 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .day-head .day-heading { margin: 0; min-width: 0; }
 .share-text { min-height: 180px; }
 .share-choices { display: grid; gap: 10px; }
+.share-group { margin: 8px 0 -2px; font-size: 13px; line-height: 18px; font-weight: 700; color: var(--muted); }
+.share-group:first-child { margin-top: 0; }
+
+/* ---- 받기(다른 폰이 보낸 여행) ---- */
+.list-actions { display: flex; gap: 8px; }
+.receive-body { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
+.receive-card {
+  display: flex; flex-direction: column; gap: 4px; padding: 16px 18px;
+  border-radius: 18px; background: var(--card); box-shadow: var(--shadow);
+}
+.receive-card .trip-name { font-size: 18px; line-height: 24px; font-weight: 800; }
+.receive-sub { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--muted); }
+.receive-note { margin: 0; font-size: 14px; line-height: 20px; font-weight: 700; color: var(--danger); }
+.receive-title { margin: 6px 0 0; font-size: 16px; line-height: 22px; font-weight: 800; }
+.receive-steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; font-size: 15px; line-height: 22px; }
+.receive-install { margin: 0; }
+/* 안내 글은 낱말 중간에서 줄을 바꾸지 않는다. 긴 주소만 넘칠 때 아무 데서나 끊는다 */
+.receive-body, .receive-preview, .receive-error { word-break: keep-all; overflow-wrap: anywhere; }
+.receive-preview { display: grid; gap: 10px; }
+.receive-preview:empty { display: none; }
+.receive-text { min-height: 84px; word-break: break-all; }
 .day-heading { font-size: 18px; font-weight: 800; line-height: 24px; margin: 12px 0 8px; }
 .day-heading-date { font-size: 14px; font-weight: 600; color: var(--muted); }
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { linkParts } from "../js/ui.js";
+import { linkParts, objectParticle } from "../js/ui.js";
 
 test("linkParts splits http(s) links out of text", () => {
   assert.deepEqual(linkParts("예약 https://a.com/x 확인"), [{ text: "예약 " }, { url: "https://a.com/x" }, { text: " 확인" }]);
@@ -44,4 +44,12 @@ test("linkParts never links other schemes or a bare https://", () => {
   assert.deepEqual(linkParts("https:// 뒤가 비었음"), [{ text: "https:// 뒤가 비었음" }]);
   assert.deepEqual(linkParts("주소: https://."), [{ text: "주소: https://." }]);
   assert.deepEqual(linkParts("HTTPS://A.COM"), [{ url: "HTTPS://A.COM" }]);
+});
+
+test("objectParticle picks 을 after a final consonant, 를 after a vowel, and 을(를) when it cannot tell", () => {
+  assert.equal(objectParticle("후쿠오카 여행"), "을");
+  assert.equal(objectParticle("제주도"), "를");
+  assert.equal(objectParticle("강릉 "), "을");
+  assert.equal(objectParticle("Tokyo 2027"), "을(를)");
+  assert.equal(objectParticle(""), "을(를)");
 });
