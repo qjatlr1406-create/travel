@@ -81,6 +81,15 @@ async function schedule(page, tag) {
   assert.equal(await tabs.nth(0).getAttribute("aria-current"), "page");
   assert.match(await page.locator(".day-heading").innerText(), /^Day 1\s+02\.14 \(일\)$/);
 
+  // 새 일정 시트: 위에 삭제가 없고, 아래 버튼은 [취소] [저장] 두 개
+  await page.getByRole("button", { name: "일정 추가", exact: true }).click();
+  const newSheet = page.locator("dialog[open]");
+  await newSheet.waitFor();
+  assert.equal(await newSheet.locator(".sheet-action").count(), 0);
+  assert.deepEqual(await newSheet.locator(".sheet-buttons button").allInnerTexts(), ["취소", "저장"]);
+  await newSheet.getByRole("button", { name: "취소" }).click();
+  await newSheet.waitFor({ state: "detached" });
+
   await addItem(page, { time: "10:00", title: "안목해변 카페", status: "확정", place: "안목해변 & 카페 #1", memo: "<b>굵게</b>" },
     path.join(SHOTS, `${tag}-sheet.png`));
   const cafe = card(page, "안목해변 카페");
@@ -133,6 +142,16 @@ async function schedule(page, tag) {
 
   await card(page, "점심").locator(".tl-title").click();
   assert.equal(await page.locator("dialog[open] #item-title").inputValue(), "점심");
+  // 고치는 일정 시트: [삭제]는 제목 오른쪽 위, 아래 버튼은 [취소] [저장]
+  const editSheet = page.locator("dialog[open]");
+  const action = editSheet.locator(".sheet-action");
+  assert.equal(await action.innerText(), "삭제");
+  const actionBox = await action.boundingBox();
+  const titleBox = await editSheet.locator(".sheet-title").boundingBox();
+  assert.ok(Math.abs(actionBox.y + actionBox.height / 2 - (titleBox.y + titleBox.height / 2)) < 6, "삭제는 제목과 같은 줄");
+  assert.ok(actionBox.x > titleBox.x + titleBox.width / 2, "삭제는 오른쪽");
+  assert.deepEqual(await editSheet.locator(".sheet-buttons button").allInnerTexts(), ["취소", "저장"]);
+  await assertTapTargets(page, "dialog[open] .sheet-action, dialog[open] .sheet-buttons button");
   await page.locator("dialog[open]").getByRole("button", { name: "삭제" }).click();
   await page.locator(".tl-item").first().waitFor();
   assert.deepEqual(await cardTitles(page), ["안목해변 카페"]);
@@ -637,6 +656,8 @@ async function placeSearchFlow(page, context, tag) {
   await pinned.waitFor();
   assert.match(await pinned.innerText(), /하카타역/);
   assert.match(await pinned.innerText(), /기차역 · 하카타구/);
+  assert.doesNotMatch(await sheet.innerText(), /📍/u, "그림 문자 대신 선 아이콘");
+  assert.equal(await pinned.locator("svg").count(), 1);
   assert.equal(await sheet.locator("#item-title").inputValue(), "하카타역");
   await sheet.locator(".mini-map-box .fake-pin").first().waitFor();
   assert.equal(await sheet.locator(".mini-map-box .fake-pin").count(), 1);
@@ -765,6 +786,7 @@ async function tripDestination(page, context, tag) {
   await searchFor(dest, "후쿠오카");
   await dest.locator(".place-result").first().click();
   await dest.locator(".pinned-place", { hasText: "후쿠오카시 · 일본" }).waitFor({ timeout: 4000 });
+  assert.doesNotMatch(await dest.innerText(), /📍/u, "그림 문자 대신 선 아이콘");
   assert.equal(await page.locator("#trip-name").inputValue(), "후쿠오카 가족여행");
   await assertTapTargets(page, ".dest-field .pinned-place button");
   await page.screenshot({ path: path.join(SHOTS, `${tag}-dest.png`) });

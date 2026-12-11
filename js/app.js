@@ -133,7 +133,7 @@ function destEditor(dest) {
     const canSearch = !searchBlocked();
     if (current && !searching) {
       body.replaceChildren(h("div", { class: "pinned-place" },
-        h("span", { class: "pinned-icon", "aria-hidden": "true" }, "📍"),
+        h("span", { class: "pinned-icon" }, icon("pin", 18)),
         h("div", { class: "pinned-text" },
           h("div", { class: "pinned-name" }, [current.name, current.country].filter(Boolean).join(" · "))),
         canSearch && h("button", { class: "text-btn", type: "button", onClick: () => show(true) }, "바꾸기"),
@@ -218,7 +218,7 @@ function tripForm(trip) {
 
   return h("section", { class: "view" },
     h("header", { class: "topbar" },
-      h("a", { class: "icon-btn", href: trip ? `#/trip/${trip.id}` : "#/", "aria-label": "뒤로" }, "←"),
+      h("a", { class: "icon-btn", href: trip ? `#/trip/${trip.id}` : "#/", "aria-label": "뒤로" }, icon("back", 22)),
       h("h1", {}, trip ? "여행 수정" : "새 여행")),
     form,
     trip && h("button", {
@@ -618,7 +618,7 @@ function placeEditor(trip, date, item, titleInput) {
     if (next === "pinned") {
       el.replaceChildren(
         h("div", { class: "pinned-place" },
-          h("span", { class: "pinned-icon", "aria-hidden": "true" }, "📍"),
+          h("span", { class: "pinned-icon" }, icon("pin", 18)),
           h("div", { class: "pinned-text" },
             h("div", { class: "pinned-name" }, pin.name),
             metaOf(pin) && h("div", { class: "pinned-meta" }, metaOf(pin))),
@@ -706,10 +706,9 @@ function itemSheet(trip, date, item) {
   };
 
   dialog = openSheet(item ? "일정 수정" : "일정 추가", body, [
-    item && h("button", { class: "btn btn-danger-fill", type: "button", onClick: remove }, "삭제"),
     h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),
     h("button", { class: "btn btn-primary", type: "submit", onClick: onSave }, "저장"),
-  ]);
+  ], { action: item && h("button", { class: "sheet-action", type: "button", onClick: remove }, "삭제") });
 }
 
 function noticeSheet(trip, date) {
@@ -766,7 +765,7 @@ function backupView() {
 
   return h("section", { class: "view" },
     h("header", { class: "topbar" },
-      h("a", { class: "icon-btn", href: "#/", "aria-label": "여행 목록" }, "←"),
+      h("a", { class: "icon-btn", href: "#/", "aria-label": "여행 목록" }, icon("back", 22)),
       h("h1", {}, "백업")),
     h("div", { class: "notice" }, h("p", { class: "notice-text" },
       "아이폰은 오래 열지 않으면 저장된 내용이 지워질 수 있어요. 홈 화면에 추가해서 쓰고, 여행 전에 한 번 내보내 두세요.")),
