@@ -147,9 +147,13 @@ async function schedule(page, tag) {
   // 강릉 1박 일정 화면에서 시작
   const tabs = page.locator("nav.day-pills a.day-pill");
   assert.equal(await tabs.count(), 2);
-  assert.deepEqual(await tabs.allInnerTexts(), ["Day 1", "Day 2"]);
+  // Day 알약: 'Day 1'과 작은 날짜 '2.14 일'. 날 제목은 'Day 1'과 흐린 '2월 14일 (일)'
+  assert.deepEqual(await tabs.locator(".day-pill-n").allInnerTexts(), ["Day 1", "Day 2"]);
+  assert.deepEqual(await tabs.locator(".day-pill-date").allInnerTexts(), ["2.14 일", "2.15 월"]);
   assert.equal(await tabs.nth(0).getAttribute("aria-current"), "page");
-  assert.match(await page.locator(".day-heading").innerText(), /^Day 1\s+02\.14 \(일\)$/);
+  assert.match(await page.locator(".day-heading").innerText(), /^Day 1\s+2월 14일 \(일\)$/);
+  // A 다이어리: 일정 화면도 아이보리 바탕
+  assert.equal(await styleOf(page.locator("body"), "backgroundColor"), "rgb(250, 246, 239)");
 
   // 새 일정 시트: 위에 삭제가 없고, 아래 버튼은 [취소] [저장] 두 개
   await page.getByRole("button", { name: "일정 추가", exact: true }).click();
@@ -157,6 +161,27 @@ async function schedule(page, tag) {
   await newSheet.waitFor();
   assert.equal(await newSheet.locator(".sheet-action").count(), 0);
   assert.deepEqual(await newSheet.locator(".sheet-buttons button").allInnerTexts(), ["취소", "저장"]);
+  // A 다이어리 일정 시트: 크림색 판과 버튼 줄, 모래색 손잡이, 테두리 없는 모래색 입력 칸, 날짜·시간 상자도 모래색
+  assert.equal(await styleOf(newSheet, "backgroundColor"), "rgb(255, 253, 249)");
+  assert.equal(await styleOf(newSheet.locator(".sheet-buttons"), "backgroundColor"), "rgb(255, 253, 249)");
+  assert.equal(await styleOf(newSheet.locator(".sheet-grip-bar"), "backgroundColor"), "rgb(220, 207, 189)");
+  assert.deepEqual(await newSheet.locator("#item-title").evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).borderTopWidth]),
+    ["rgb(246, 240, 231)", "0px"]);
+  assert.deepEqual(await newSheet.locator(".when-box").evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).borderTopWidth]),
+    ["rgb(246, 240, 231)", "0px"]);
+  // 상자 안 Day 칩: 고른 날은 어두운 색, 나머지는 테두리 없는 흰 알약
+  assert.equal(await styleOf(newSheet.locator(".day-chip", { hasText: "Day 1" }).locator("span"), "backgroundColor"), "rgb(43, 42, 40)");
+  assert.deepEqual(await newSheet.locator(".day-chip", { hasText: "Day 2" }).locator("span").evaluate((el) =>
+    [getComputedStyle(el).backgroundColor, getComputedStyle(el).borderTopWidth]), ["rgb(255, 255, 255)", "0px"]);
+  // 카테고리 칸: 안 고른 칸은 모래색 72px, 고른 칸(기타)은 연한 색 바탕에 진한 색 2px 안쪽 선
+  assert.deepEqual(await newSheet.locator(".cat-tile", { hasText: "관광" }).locator(".cat-face").evaluate((el) =>
+    [getComputedStyle(el).backgroundColor, getComputedStyle(el).height]), ["rgb(246, 240, 231)", "72px"]);
+  assert.deepEqual(await newSheet.locator(".cat-tile", { hasText: "기타" }).locator(".cat-face").evaluate((el) =>
+    [getComputedStyle(el).backgroundColor, getComputedStyle(el).boxShadow]), ["rgb(241, 243, 245)", "rgb(95, 107, 122) 0px 0px 0px 2px inset"]);
+  // [취소]는 모래색, [저장]은 어두운 색. 시트의 모든 글자는 제 바탕과 4.5:1 이상
+  assert.equal(await styleOf(newSheet.getByRole("button", { name: "취소" }), "backgroundColor"), "rgb(241, 232, 218)");
+  assert.equal(await styleOf(newSheet.getByRole("button", { name: "저장" }), "backgroundColor"), "rgb(43, 42, 40)");
+  assert.ok(await assertTextContrast(page, "dialog[open], dialog[open] *") >= 10);
   // 카테고리 8칸(4×2), 새 일정은 '기타'. 국내 일정에는 장소 검색이 없으니 '저절로' 안내도 없다
   assert.deepEqual(await newSheet.locator(".cat-tile").allInnerTexts(), ["관광", "식사", "카페", "술", "쇼핑", "숙소", "이동", "기타"]);
   assert.equal(await checkedCategory(newSheet), "etc");
@@ -200,13 +225,17 @@ async function schedule(page, tag) {
   await page.getByRole("button", { name: "완료", exact: true }).click();
   assert.equal(await page.getByRole("button", { name: "위로" }).count(), 0);
 
+  // 다녀옴 동그라미: 안 누른 것은 모래 갈색 테두리, 누르면 어두운 바탕
+  assert.equal(await styleOf(card(page, "점심").locator(".item-check"), "borderTopColor"), "rgb(154, 139, 122)");
   await card(page, "안목해변 카페").getByRole("checkbox", { name: "완료" }).click();
   assert.match(await card(page, "안목해변 카페").getAttribute("class"), /\bdone\b/);
+  assert.equal(await styleOf(card(page, "안목해변 카페").locator(".item-check"), "backgroundColor"), "rgb(43, 42, 40)");
 
   await page.getByRole("button", { name: "+ 안내 추가" }).click();
   await page.locator("dialog[open] #notice-text").fill("주차는 공영주차장");
   await page.locator("dialog[open]").getByRole("button", { name: "저장" }).click();
   await page.locator(".notice", { hasText: "주차는 공영주차장" }).waitFor();
+  assert.ok(await assertTextContrast(page, ".trip-view, .trip-view *") >= 10);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-schedule.png`) });
 
   await page.reload();
@@ -218,7 +247,7 @@ async function schedule(page, tag) {
   await tabs.nth(1).click();
   await page.waitForURL(/day=2027-02-15/);
   await seen(page, "이 날 일정이 아직 없어요");
-  assert.match(await page.locator(".day-heading").innerText(), /^Day 2\s+02\.15 \(월\)$/);
+  assert.match(await page.locator(".day-heading").innerText(), /^Day 2\s+2월 15일 \(월\)$/);
   await tabs.nth(0).click();
   await page.waitForURL(/day=2027-02-14/);
 
@@ -415,6 +444,32 @@ function contrastRatio(fg, bg) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+/** 계산된 CSS 값 하나(pseudo는 "::before" 등) */
+const styleOf = (loc, prop, pseudo = null) => loc.evaluate((el, [p, ps]) => getComputedStyle(el, ps)[p], [prop, pseudo]);
+
+/** selector에 맞는 곳의 보이는 글자가 모두 제 바탕(가장 가까운 칠한 조상)과 대비 4.5:1 이상. 지도 칸 안은 뺀다. 확인한 글자 수를 돌려준다 */
+async function assertTextContrast(page, selector) {
+  const texts = await page.$$eval(selector, (els) => els
+    .filter((el) => !el.closest(".map-area") && el.getClientRects().length > 0)
+    .filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))
+    .map((el) => {
+      let bg = "rgb(255, 255, 255)";
+      for (let p = el; p; p = p.parentElement) {
+        const c = getComputedStyle(p).backgroundColor;
+        if (c !== "rgba(0, 0, 0, 0)" && c !== "transparent") {
+          bg = c;
+          break;
+        }
+      }
+      return [el.textContent.trim(), getComputedStyle(el).color, bg];
+    }));
+  for (const [text, fg, bg] of texts) {
+    const ratio = contrastRatio(fg, bg);
+    assert.ok(ratio >= 4.5, `'${text}'의 대비 ${ratio.toFixed(2)}:1 (${fg} / ${bg})`);
+  }
+  return texts.length;
+}
+
 /** 판 바깥(어두운 곳)을 손가락으로 누른다: 판 위쪽 빈 곳의 가운데 */
 async function tapOutside(page, sheet) {
   const box = await sheet.boundingBox();
@@ -527,6 +582,54 @@ async function overseasTimeline(page, context, tag) {
   assert.match(await page.locator(".trip-dates").innerText(), /^12\.14\(월\) – 12\.16\(수\)( · (D-\d+|여행 중))?$/);
   assert.equal(await page.getByRole("link", { name: "여행 설정" }).innerText(), "설정");
   assert.equal(await page.locator(".notice svg").count(), 1, "안내 상자 앞에 ⓘ 아이콘");
+
+  // A 다이어리 일정 화면: 바탕과 지도 위 판은 아이보리, 판 손잡이는 모래색
+  assert.equal(await styleOf(page.locator("body"), "backgroundColor"), "rgb(250, 246, 239)");
+  assert.equal(await styleOf(page.locator(".has-map .sheet"), "backgroundColor"), "rgb(250, 246, 239)");
+  assert.equal(await styleOf(page.locator(".sheet-grip"), "backgroundColor"), "rgb(220, 207, 189)");
+  // 머리줄: 체크리스트·설정은 모래색 아이콘 칸 아래 작은 글자. 기간 뒤 '· D-n'(또는 '여행 중')은 #C0390B
+  const tiles = page.locator(".trip-top .head-btn .head-tile");
+  assert.equal(await tiles.count(), 2);
+  assert.deepEqual(await tiles.evaluateAll((els) => els.map((el) => getComputedStyle(el).backgroundColor)),
+    ["rgb(241, 232, 218)", "rgb(241, 232, 218)"]);
+  const when = (await page.locator(".trip-dates").innerText()).match(/ · (D-\d+|여행 중)$/)?.[1];
+  if (when) {
+    assert.equal(await page.locator(".trip-dates .trip-dday").innerText(), when);
+    assert.equal(await styleOf(page.locator(".trip-dates .trip-dday"), "color"), "rgb(192, 57, 11)");
+  }
+  // Day 알약: 'Day 1'과 작은 '12.14 월'. 고른 날은 어두운 바탕, 나머지는 테두리 없는 흰 알약에 그림자
+  const pill1 = page.locator("a.day-pill").nth(0);
+  const pill2 = page.locator("a.day-pill").nth(1);
+  assert.equal(await pill1.locator(".day-pill-n").innerText(), "Day 1");
+  assert.equal(await pill1.locator(".day-pill-date").innerText(), "12.14 월");
+  assert.equal(await styleOf(pill1, "backgroundColor"), "rgb(43, 42, 40)");
+  assert.deepEqual(await pill2.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).borderTopWidth]),
+    ["rgb(255, 255, 255)", "0px"]);
+  assert.notEqual(await styleOf(pill2, "boxShadow"), "none");
+  assert.equal(await page.locator(".day-heading-date").innerText(), "12월 14일 (월)");
+  // 왼쪽 줄: 카테고리 연한 색 40px 동그라미를 점선(#CDBFA9)으로 잇고, 번호는 어두운 작은 원
+  assert.deepEqual(await card(page, "하카타역").locator(".cat-circle").evaluate((el) =>
+    [getComputedStyle(el).width, getComputedStyle(el).backgroundColor]), ["40px", "rgb(237, 239, 242)"]);
+  assert.deepEqual(await page.locator("#item-a1").evaluate((el) => {
+    const line = getComputedStyle(el, "::before");
+    return [line.borderLeftStyle, line.borderLeftColor];
+  }), ["dotted", "rgb(205, 191, 169)"]);
+  assert.equal(await styleOf(page.locator(".tl-num-badge").first(), "backgroundColor"), "rgb(43, 42, 40)");
+  // 카드: 흰색, 테두리 없음, 그림자. 제목은 17px 굵게, 길면 줄임표 없이 여러 줄
+  const a4card = page.locator("#item-a4 .tl-card");
+  assert.deepEqual(await a4card.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).borderTopWidth]),
+    ["rgb(255, 255, 255)", "0px"]);
+  assert.notEqual(await styleOf(a4card, "boxShadow"), "none");
+  const a4title = page.locator("#item-a4 .tl-title");
+  assert.deepEqual(await a4title.evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight]), ["17px", "800"]);
+  assert.notEqual(await styleOf(a4title, "textOverflow"), "ellipsis");
+  assert.ok((await a4title.boundingBox()).height > 30, "긴 제목이 한 줄로 잘렸다");
+  // [지도]는 #F3ECE1 알약, 거리 표시는 흰 알약, [+]는 58px 어두운 원
+  assert.equal(await styleOf(card(page, "하카타역").locator(".map-pill"), "backgroundColor"), "rgb(243, 236, 225)");
+  assert.equal(await styleOf(page.locator(".dist-pill"), "backgroundColor"), "rgb(255, 255, 255)");
+  assert.deepEqual(await page.locator(".fab").evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).width]),
+    ["rgb(43, 42, 40)", "58px"]);
+  assert.ok(await assertTextContrast(page, ".trip-view, .trip-view *") >= 10);
 
   // 번호는 고정한 장소에만 붙고, 장소 없는 일정은 점
   assert.deepEqual(await page.locator(".tl-num").allInnerTexts(), ["1", "2"]);
@@ -743,6 +846,9 @@ async function tripPeriod(page, context, tag) {
   assert.equal(await cal.locator(".cal-day.today").count(), 1);
   assert.equal(await rangeText.innerText(), "시작 날짜를 눌러 주세요");
   assert.ok(await done.isDisabled(), "아무것도 고르지 않으면 [완료]를 못 누른다");
+  // 못 누르는 [완료]는 모래색 바탕에 흐린 글자(5.2:1)
+  assert.deepEqual(await done.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]),
+    ["rgb(241, 232, 218)", "rgb(107, 94, 82)"]);
 
   // 시작 → 끝: 위 글자, 사이 칸, 눌린 표시, 일요일 빨강·토요일 파랑
   await tapDay(cal, "2026-12-14");
@@ -758,6 +864,11 @@ async function tripPeriod(page, context, tag) {
   assert.equal(await cal.locator('.cal-day[data-date="2026-12-15"]').getAttribute("aria-pressed"), "false");
   assert.match(await cal.locator('.cal-day[data-date="2026-12-13"]').getAttribute("class"), /\bsun\b/);
   assert.match(await cal.locator('.cal-day[data-date="2026-12-19"]').getAttribute("class"), /\bsat\b/);
+  assert.equal(await styleOf(cal.locator('.cal-day[data-date="2026-12-19"]'), "color"), "rgb(28, 95, 212)");
+  // A 다이어리: 시작·끝 날은 어두운 원, 사이 날은 모래색 띠(시작 칸은 오른쪽 반만)
+  assert.equal(await styleOf(day14, "backgroundColor"), "rgb(43, 42, 40)");
+  assert.equal(await styleOf(cal.locator('.cal-day[data-date="2026-12-15"]').locator(".."), "backgroundColor"), "rgb(241, 232, 218)");
+  assert.match(await styleOf(day14.locator(".."), "backgroundImage"), /rgb\(241, 232, 218\) 50%/);
   await assertTapTargets(page, "dialog.range-sheet .cal-day, dialog.range-sheet .cal-nav, dialog.range-sheet .sheet-buttons button");
   await assertNoDoubleTapZoom(page, "dialog.range-sheet .cal-day, dialog.range-sheet .cal-nav, dialog.range-sheet .sheet-buttons button");
   const overflow = await cal.evaluate((el) => el.scrollWidth - el.clientWidth);
@@ -1360,6 +1471,10 @@ async function mapFallbacks(page, context, tag) {
   await seen(page, "지도를 불러오지 못했어요");
   await card(page, "캐널시티 하카타").waitFor();
   assert.equal(await page.locator(".trip-view.has-map").count(), 0);
+  // 한 줄 안내는 모래색 상자(아이보리 바탕 위)
+  assert.equal(await styleOf(page.locator(".map-message"), "backgroundColor"), "rgb(241, 232, 218)");
+  assert.equal(await styleOf(page.locator("body"), "backgroundColor"), "rgb(250, 246, 239)");
+  await assertTextContrast(page, ".trip-view, .trip-view *");
   await assertTapTargets(page);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-map-failed.png`) });
   const sheet = page.locator("dialog[open]");
@@ -1720,24 +1835,8 @@ async function tripList(page, context, tag) {
   assert.equal(await past.locator(".ticket-when").innerText(), "다녀옴");
 
   // 큰 카드·표 카드의 모든 글자는 제 바탕과 대비 4.5:1 이상
-  const texts = await page.$$eval(".trip-card, .trip-card *", (els) => els
-    .filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))
-    .map((el) => {
-      let bg = "rgb(255, 255, 255)";
-      for (let p = el; p; p = p.parentElement) {
-        const c = getComputedStyle(p).backgroundColor;
-        if (c !== "rgba(0, 0, 0, 0)" && c !== "transparent") {
-          bg = c;
-          break;
-        }
-      }
-      return [el.textContent.trim(), getComputedStyle(el).color, bg];
-    }));
-  assert.ok(texts.length >= 10, `글자 ${texts.length}개`);
-  for (const [text, fg, bg] of texts) {
-    const ratio = contrastRatio(fg, bg);
-    assert.ok(ratio >= 4.5, `'${text}'의 대비 ${ratio.toFixed(2)}:1 (${fg} / ${bg})`);
-  }
+  const checked = await assertTextContrast(page, ".trip-card, .trip-card *");
+  assert.ok(checked >= 10, `글자 ${checked}개`);
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `가로로 ${overflow}px 넘침`);
@@ -1807,6 +1906,8 @@ async function timeWheel(page, context, tag) {
   await timeSheet.waitFor();
   assert.equal(await hour.getAttribute("aria-valuenow"), "0");
   assert.equal(await minute.getAttribute("aria-valuenow"), "0");
+  // 고른 줄은 모래색 띠
+  assert.equal(await styleOf(timeSheet.locator(".wheel-band"), "backgroundColor"), "rgb(241, 232, 218)");
   await assertTapTargets(page, "dialog.time-sheet .sheet-action, dialog.time-sheet .sheet-buttons button");
   await assertNoDoubleTapZoom(page, "dialog.time-sheet .wheel, dialog.time-sheet .sheet-action, dialog.time-sheet .sheet-buttons button");
   // 바퀴에 보이는 다섯 숫자 모두 바탕과 대비 4.5:1 이상(가운데에서 먼 숫자도)

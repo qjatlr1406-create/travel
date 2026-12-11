@@ -1,6 +1,6 @@
 // 화면 그리기와 이벤트. 데이터 계산은 store.js, 저장은 storage.js가 맡는다.
 import {
-  todayStr, formatDayLabel, formatDayDot, formatPeriod, nightsLabel, tripCountdown, formatLongDay, dayTo,
+  todayStr, formatDayLabel, formatDayDot, formatPeriod, nightsLabel, tripCountdown, formatLongDay, formatPillDay, dayTo,
 } from "./dates.js";
 import {
   getTrip, validateTrip, createTrip, updateTrip, daysLostByPeriodChange, deleteTrip,
@@ -638,9 +638,10 @@ function tripView(trip, route) {
 
   const dayBar = h("div", { class: "day-bar" },
     h("nav", { class: "day-pills", "aria-label": "날짜" },
+      // 알약마다 'Day 1'과 작은 날짜 '12.14 월'
       dates.map((d, i) => h("a", {
         class: "day-pill", href: `#/trip/${trip.id}?day=${d}`, "aria-current": d === date ? "page" : null, "data-date": d,
-      }, `Day ${i + 1}`))),
+      }, h("span", { class: "day-pill-n" }, `Day ${i + 1}`), h("span", { class: "day-pill-date" }, formatPillDay(d))))),
     (items.length > 0 || editMode) && h("button", {
       class: `edit-toggle${editMode ? " on" : ""}`, type: "button",
       onClick: () => {
@@ -661,26 +662,29 @@ function tripView(trip, route) {
   const mapReady = mode === "map" && mapsStatus() === "ready";
   const today = todayStr();
   const left = tripCountdown(trip, today);
-  const leftText = left.kind === "before" ? ` · D-${left.days}` : left.kind === "during" ? " · 여행 중" : "";
+  // 기간 뒤 '· D-3'(떠나기 전) 또는 '· 여행 중'은 강조 색 굵은 글자
+  const leftText = left.kind === "before" ? `D-${left.days}` : left.kind === "during" ? "여행 중" : null;
   const remaining = (trip.checklist ?? []).filter((c) => !c.done).length;
   const header = h("header", { class: "topbar trip-top" },
     h("a", { class: "icon-btn back-btn", href: "#/", "aria-label": "여행 목록" }, icon("back", 24)),
     h("div", { class: "trip-title" },
       h("h1", {}, trip.name),
-      h("div", { class: "trip-dates" }, formatPeriod(trip.start, trip.end, today) + leftText)),
+      h("div", { class: "trip-dates" }, formatPeriod(trip.start, trip.end, today),
+        leftText && [" · ", h("b", { class: "trip-dday" }, leftText)])),
+    // 오른쪽: 모래색 아이콘 칸 아래 작은 글자. 체크리스트 칸에는 남은 수
     h("a", {
       class: "head-btn", href: `#/trip/${trip.id}/list?day=${date}`,
       "aria-label": remaining > 0 ? `체크리스트, 남은 것 ${remaining}개` : "체크리스트",
     },
-    icon("checklist", 21),
-    remaining > 0 && h("span", { class: "head-badge", "aria-hidden": "true" }, String(remaining)),
+    h("span", { class: "head-tile" }, icon("checklist", 20),
+      remaining > 0 && h("span", { class: "head-badge", "aria-hidden": "true" }, String(remaining))),
     h("span", { class: "head-label" }, "체크리스트")),
     h("a", { class: "head-btn", href: `#/trip/${trip.id}/edit`, "aria-label": "여행 설정" },
-      icon("pencil", 21), h("span", { class: "head-label" }, "설정")));
-  // 날 제목 줄: 오른쪽 [보내기]는 그날 일정이 있고 편집 중이 아닐 때만
+      h("span", { class: "head-tile" }, icon("pencil", 20)), h("span", { class: "head-label" }, "설정")));
+  // 날 제목 줄: 'Day 1'과 흐린 '12월 14일 (월)'. 오른쪽 [보내기]는 그날 일정이 있고 편집 중이 아닐 때만
   const heading = h("div", { class: "day-head" },
     h("h2", { class: "day-heading" },
-      `Day ${dates.indexOf(date) + 1}`, " ", h("span", { class: "day-heading-date" }, formatDayDot(date))),
+      `Day ${dates.indexOf(date) + 1}`, " ", h("span", { class: "day-heading-date" }, formatLongDay(date))),
     items.length > 0 && !editMode && h("button", {
       class: "share-btn", type: "button", onClick: () => shareDay(trip, date),
     }, icon("share", 18), "보내기"));

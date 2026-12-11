@@ -91,6 +91,12 @@ export function tripCountdown(trip, today) {
   return { kind: "after" };
 }
 
+/** Day 알약의 작은 날짜 "12.14 월", 앞자리 0 없이 */
+export function formatPillDay(date) {
+  const [, m, d] = parts(date);
+  return `${m}.${d} ${weekday(date)}`;
+}
+
 /** "12월 11일 (금)" */
 export function formatLongDay(date) {
   const [, m, d] = parts(date);

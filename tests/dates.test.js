@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   todayStr, tripDates, formatDayLabel, formatRange, formatRangeDot, formatDayDot,
-  formatShortDay, formatPeriod, nightsLabel, tripCountdown, formatLongDay, monthCells, nextRange, dayTo,
+  formatShortDay, formatPeriod, nightsLabel, tripCountdown, formatLongDay, formatPillDay, monthCells, nextRange, dayTo,
 } from "../js/dates.js";
 
 test("todayStr uses local (Seoul) date, not UTC, early in the morning", () => {
@@ -84,6 +84,11 @@ test("tripCountdown: before, first day, last day, after", () => {
   assert.deepEqual(tripCountdown(trip, "2026-12-14"), { kind: "during", dayNo: 1 });
   assert.deepEqual(tripCountdown(trip, "2026-12-16"), { kind: "during", dayNo: 3 });
   assert.deepEqual(tripCountdown(trip, "2026-12-17"), { kind: "after" });
+});
+
+test("formatPillDay: Day 알약의 작은 날짜 '12.14 월', 앞자리 0 없이", () => {
+  assert.equal(formatPillDay("2026-12-14"), "12.14 월");
+  assert.equal(formatPillDay("2027-02-07"), "2.7 일");
 });
 
 test("formatLongDay: '12월 11일 (금)'", () => {
