@@ -174,7 +174,11 @@ export function clearPin(state, tripId, date, itemId) {
   });
 }
 
-// ---- 체크리스트(여행마다 살 것·챙길 것) ----
+// ---- 체크리스트(여행마다 네 칸: 챙길 것·살 것·할 일·기타) ----
+export const CHECK_GROUPS = ["pack", "buy", "todo", "etc"];
+export const CHECK_GROUP_LABELS = { pack: "챙길 것", buy: "살 것", todo: "할 일", etc: "기타" };
+const checkGroup = (group) => (CHECK_GROUPS.includes(group) ? group : "etc");
+
 /** 바꿀 여행의 체크리스트를 새 상태에서 찾아 fn에 넘긴다 */
 function withChecklist(state, tripId, fn) {
   const next = clone(state);
@@ -183,11 +187,11 @@ function withChecklist(state, tripId, fn) {
   return next;
 }
 
-/** 맨 끝에 붙인다. 빈 글자면 받은 상태를 그대로 돌려준다 */
-export function addCheck(state, tripId, text) {
+/** 그 칸(모르는 칸이면 기타)의 맨 끝에 붙인다. 빈 글자면 받은 상태를 그대로 돌려준다 */
+export function addCheck(state, tripId, text, group = "etc") {
   const t = text.trim();
   if (!t) return state;
-  return withChecklist(state, tripId, (list) => list.push({ id: newId(), text: t, done: false }));
+  return withChecklist(state, tripId, (list) => list.push({ id: newId(), text: t, done: false, group: checkGroup(group) }));
 }
 
 export function toggleCheck(state, tripId, checkId) {
@@ -197,13 +201,21 @@ export function toggleCheck(state, tripId, checkId) {
   });
 }
 
-/** 글자를 바꾼다. 빈 글자면 받은 상태를 그대로 돌려준다 */
-export function updateCheck(state, tripId, checkId, text) {
+/**
+ * 글자와 칸을 바꾼다. 칸이 바뀌면 새 칸의 맨 아래로 옮긴다(체크 여부는 그대로).
+ * 빈 글자면 받은 상태를 그대로 돌려준다
+ */
+export function updateCheck(state, tripId, checkId, { text, group }) {
   const t = text.trim();
   if (!t) return state;
   return withChecklist(state, tripId, (list) => {
-    const check = list.find((c) => c.id === checkId);
-    if (check) check.text = t;
+    const i = list.findIndex((c) => c.id === checkId);
+    if (i < 0) return;
+    const check = list[i];
+    const to = checkGroup(group);
+    const moved = to !== check.group;
+    Object.assign(check, { text: t, group: to });
+    if (moved) list.push(...list.splice(i, 1));
   });
 }
 
@@ -320,12 +332,12 @@ function normalizeItem(item) {
   return { ...ITEM_DEFAULTS, ...rest, category, pin };
 }
 
-/** 체크리스트: 목록이 아니면 빈 목록, 글자가 없는 항목은 버리고, id가 없으면 만든다 */
+/** 체크리스트: 목록이 아니면 빈 목록, 글자가 없는 항목은 버리고, id가 없으면 만든다. 칸이 없거나 모르는 값이면 기타 */
 function normalizeChecklist(list) {
   if (!Array.isArray(list)) return [];
   return list
     .filter((c) => isObj(c) && isStr(c.text) && c.text.trim())
-    .map((c) => ({ id: isStr(c.id) && c.id ? c.id : newId(), text: c.text, done: c.done === true }));
+    .map((c) => ({ id: isStr(c.id) && c.id ? c.id : newId(), text: c.text, done: c.done === true, group: checkGroup(c.group) }));
 }
 
 /** 여행 하나를 검사하고, 기간 안의 모든 날짜 칸이 있도록 채운다. 틀리면 null */

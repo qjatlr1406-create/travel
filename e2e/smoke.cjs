@@ -268,8 +268,8 @@ async function backupRestore(page, context, tag) {
   await page.goto(new URL("#/", BASE).href);
   await page.locator(".trip-card", { hasText: "오사카" }).click();
   await page.locator(".trip-top a.head-btn", { hasText: "체크리스트" }).click();
-  await page.locator("#check-text").fill("여권");
-  await page.locator("#check-text").press("Enter");
+  await page.locator("#check-text-pack").fill("여권");
+  await page.locator("#check-text-pack").press("Enter");
   await page.locator(".check-row", { hasText: "여권" }).waitFor();
 
   // 백업 내보내기
@@ -285,8 +285,11 @@ async function backupRestore(page, context, tag) {
   const backupPath = path.join(SHOTS, `${tag}-backup.json`);
   await download.saveAs(backupPath);
   const saved = JSON.parse(fs.readFileSync(backupPath, "utf8"));
+  const savedItems = saved.trips.flatMap((t) => Object.values(t.days).flatMap((d) => d.items));
+  assert.ok(savedItems.length > 0 && savedItems.every((i) => typeof i.category === "string" && !("status" in i)),
+    "백업의 일정에 category가 없거나 status가 남음");
   const osakaChecks = saved.trips.find((t) => t.name === "오사카").checklist;
-  assert.deepEqual(osakaChecks.map(({ text, done }) => ({ text, done })), [{ text: "여권", done: false }]);
+  assert.deepEqual(osakaChecks.map(({ text, done, group }) => ({ text, done, group })), [{ text: "여권", done: false, group: "pack" }]);
 
   // 엉뚱한 파일은 거절하고 지금 데이터는 그대로
   await page.locator("#import-file").setInputFiles({ name: "bad.json", mimeType: "application/json", buffer: Buffer.from("hello") });
@@ -920,92 +923,117 @@ async function longPressDrag(page, context, tag) {
   }
 }
 
-// ---- 체크리스트: 여행마다 살 것·챙길 것을 적고 체크한다 ----
-const checkTexts = (page, which = "todo") =>
-  page.locator(`.check-list${which === "done" ? ".checked" : ":not(.checked)"} .check-text`).allInnerTexts();
+// ---- 체크리스트: 네 칸(챙길 것·살 것·할 일·기타)에 적고 네모 칸으로 체크한다 ----
 const hasFocus = (loc) => loc.evaluate((el) => el === document.activeElement);
 const checklistLink = (page) => page.locator(".trip-top a.head-btn", { hasText: "체크리스트" });
+const checkSection = (page, group) => page.locator(`.check-group[data-group="${group}"]`);
+const sectionTexts = (page, group) => checkSection(page, group).locator(".check-text").allInnerTexts();
+const sectionCount = (page, group, text) => checkSection(page, group).locator(".check-count", { hasText: text }).waitFor();
 
 async function checklist(page, context, tag) {
-  await seed(context, fukuokaTrip()); // 체크리스트 칸이 없는 예전 데이터
+  const data = fukuokaTrip();
+  data.trips[0].checklist = [{ id: "c-old", text: "여권", done: false }]; // 칸(group)이 없는 예전 항목
+  await seed(context, data);
   await page.goto(new URL("#/trip/t2?day=2026-12-15", BASE).href);
   await checklistLink(page).waitFor();
-  assert.equal(await checklistLink(page).getAttribute("aria-label"), "체크리스트");
-  assert.equal(await page.locator(".head-badge").count(), 0);
+  assert.equal(await checklistLink(page).getAttribute("aria-label"), "체크리스트, 남은 것 1개");
   await assertTapTargets(page);
   await checklistLink(page).click();
   await page.waitForURL(/#\/trip\/t2\/list\?day=2026-12-15$/);
   await page.locator(".checklist-view h1", { hasText: "체크리스트" }).waitFor();
   assert.equal(await page.locator(".checklist-view .trip-dates").innerText(), "후쿠오카 여행");
-  await seen(page, "살 것이나 챙길 것을 적어 보세요.");
-  const input = page.locator("#check-text");
-  assert.equal(await input.getAttribute("placeholder"), "살 것·챙길 것 적기…");
 
-  // 적고 엔터(또는 [추가]) → 맨 끝에 붙고, 칸은 비워지고, 커서는 남아 바로 다음 것을 적는다
-  await input.fill("동전파스");
-  await input.press("Enter");
-  await page.locator(".check-row", { hasText: "동전파스" }).waitFor();
-  assert.equal(await input.inputValue(), "");
-  assert.ok(await hasFocus(input), "엔터로 추가한 뒤 입력 칸에 커서가 없음");
-  await input.fill("로이스 초콜릿");
-  await page.getByRole("button", { name: "추가", exact: true }).click();
-  await page.locator(".check-row", { hasText: "로이스 초콜릿" }).waitFor();
-  assert.equal(await input.inputValue(), "");
-  assert.ok(await hasFocus(input), "[추가]를 누른 뒤 입력 칸에 커서가 없음");
-  await input.fill("   ");
-  await input.press("Enter");
-  assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 초콜릿"]);
-  assert.equal(await page.locator(".checklist-view .empty").count(), 0);
-  await input.fill("<b>굵게</b>");
-  await input.press("Enter");
-  await input.fill(LONG_MEMO);
-  await input.press("Enter");
-  await page.locator(".check-row").nth(3).waitFor();
-  assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 초콜릿", "<b>굵게</b>", LONG_MEMO]);
+  // 네 칸이 이 순서로 늘 보인다. 예전 항목은 '기타'에, 빈 칸에는 수가 없다
+  assert.deepEqual(await page.locator(".check-group-name").allInnerTexts(), ["챙길 것", "살 것", "할 일", "기타"]);
+  assert.deepEqual(await sectionTexts(page, "etc"), ["여권"]);
+  assert.equal(await checkSection(page, "pack").locator(".check-count").count(), 0);
+  assert.equal(await checkSection(page, "etc").locator(".check-count").innerText(), "0/1");
+  const pack = page.locator("#check-text-pack");
+  const buy = page.locator("#check-text-buy");
+  const todo = page.locator("#check-text-todo");
+  assert.equal(await pack.getAttribute("placeholder"), "＋ 챙길 것 추가");
+  assert.equal(await buy.getAttribute("aria-label"), "살 것 추가");
+
+  // 칸마다 붙인다(엔터나 [추가]). 붙인 뒤에도 그 칸에 커서가 남아 바로 다음 것을 적는다
+  await pack.fill("동전파스");
+  await pack.press("Enter");
+  await checkSection(page, "pack").locator(".check-row", { hasText: "동전파스" }).waitFor();
+  assert.equal(await pack.inputValue(), "");
+  assert.ok(await hasFocus(pack), "엔터로 추가한 뒤 그 칸에 커서가 없음");
+  await buy.fill("로이스 초콜릿");
+  await checkSection(page, "buy").getByRole("button", { name: "추가", exact: true }).click();
+  await checkSection(page, "buy").locator(".check-row", { hasText: "로이스 초콜릿" }).waitFor();
+  assert.equal(await buy.inputValue(), "");
+  assert.ok(await hasFocus(buy), "[추가]를 누른 뒤 그 칸에 커서가 없음");
+  await pack.fill("   ");
+  await pack.press("Enter");
+  assert.deepEqual(await sectionTexts(page, "pack"), ["동전파스"]);
+  await pack.fill("<b>굵게</b>");
+  await pack.press("Enter");
+  await pack.fill(LONG_MEMO);
+  await pack.press("Enter");
+  await checkSection(page, "pack").locator(".check-row").nth(2).waitFor();
+  assert.deepEqual(await sectionTexts(page, "pack"), ["동전파스", "<b>굵게</b>", LONG_MEMO]);
+  assert.deepEqual(await sectionTexts(page, "buy"), ["로이스 초콜릿"]);
   assert.equal(await page.locator(".check-list b").count(), 0, "적은 글자가 HTML로 그려짐");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `체크리스트가 옆으로 ${overflow}px 넘침`);
 
-  // 동그라미를 누르면 '체크한 것' 아래로(흐리게, 줄 긋기), 다시 누르면 원래 자리로
-  await page.getByRole("checkbox", { name: "동전파스" }).click();
-  await page.locator("h2.group", { hasText: "체크한 것 1" }).waitFor();
-  assert.deepEqual(await checkTexts(page), ["로이스 초콜릿", "<b>굵게</b>", LONG_MEMO]);
-  assert.deepEqual(await checkTexts(page, "done"), ["동전파스"]);
-  assert.ok(await page.getByRole("checkbox", { name: "동전파스" }).isChecked());
-  assert.equal(await page.locator(".check-list.checked .check-text").evaluate((el) => getComputedStyle(el).textDecorationLine), "line-through");
-  await page.getByRole("checkbox", { name: "동전파스" }).click();
-  await page.locator("h2.group").waitFor({ state: "detached" });
-  assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 초콜릿", "<b>굵게</b>", LONG_MEMO]);
-  assert.deepEqual(await checkTexts(page, "done"), []);
+  // 네모 체크: 체크해도 그 자리에 있고 줄을 긋지 않는다. 글자만 흐려지고 칸의 수가 바뀐다
+  const box = page.getByRole("checkbox", { name: "동전파스" });
+  assert.ok(Number.parseFloat(await box.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)) <= 8, "체크칸이 네모가 아님");
+  await box.click();
+  await sectionCount(page, "pack", "1/3");
+  assert.ok(await box.isChecked());
+  assert.equal(await box.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(43, 42, 40)");
+  assert.deepEqual(await sectionTexts(page, "pack"), ["동전파스", "<b>굵게</b>", LONG_MEMO], "체크한 줄이 자리를 옮김");
+  const doneText = checkSection(page, "pack").locator(".check-text", { hasText: "동전파스" });
+  assert.equal(await doneText.evaluate((el) => getComputedStyle(el).textDecorationLine), "none", "줄이 그어짐");
+  assert.equal(await doneText.evaluate((el) => getComputedStyle(el).color), "rgb(107, 94, 82)");
+  assert.equal(await page.getByText("체크한 것").count(), 0);
 
-  // 적다 만 글자는 다른 줄을 체크하거나 고쳐도 칸에 남는다
-  await input.fill("선크림");
-  await page.getByRole("checkbox", { name: "동전파스" }).click();
-  await page.locator("h2.group", { hasText: "체크한 것 1" }).waitFor();
-  assert.equal(await input.inputValue(), "선크림", "다른 줄을 체크하자 적던 글자가 지워짐");
-  await page.getByRole("checkbox", { name: "동전파스" }).click();
-  await page.locator("h2.group").waitFor({ state: "detached" });
-  assert.equal(await input.inputValue(), "선크림", "체크를 풀자 적던 글자가 지워짐");
+  // 적다 만 글자는 칸마다 따로 남는다: 다른 줄을 체크·풀기·고쳐도 지워지지 않는다
+  await todo.fill("환전");
+  await buy.fill("선크림");
+  await box.click();
+  await sectionCount(page, "pack", "0/3");
+  assert.equal(await todo.inputValue(), "환전", "체크를 풀자 할 일 칸에 적던 글자가 지워짐");
+  assert.equal(await buy.inputValue(), "선크림", "체크를 풀자 살 것 칸에 적던 글자가 지워짐");
 
-  // 글자를 누르면 고치기 시트: 바꿔서 저장, 비우고 저장하면 안내
+  // 글자를 누르면 고치기 시트: 내용과 칸 고르기(지금 칸이 골라져 있다). 비우고 저장하면 안내
   const sheet = page.locator("dialog[open]");
   await page.getByRole("button", { name: "로이스 초콜릿", exact: true }).click();
   await sheet.locator(".sheet-title", { hasText: "체크리스트 고치기" }).waitFor();
   assert.equal(await sheet.locator("#check-edit").inputValue(), "로이스 초콜릿");
+  assert.deepEqual(await sheet.locator(".seg").allInnerTexts(), ["챙길 것", "살 것", "할 일", "기타"]);
+  assert.equal(await sheet.locator("input[name=check-group]:checked").getAttribute("value"), "buy");
   await assertInputFont(page, TEXT_INPUTS("dialog[open]"));
-  await assertTapTargets(page, "dialog[open] button");
+  await assertTapTargets(page, "dialog[open] button, dialog[open] .seg span");
   await sheet.locator("#check-edit").fill("로이스 생초콜릿");
   await sheet.getByRole("button", { name: "저장" }).click();
   await sheet.waitFor({ state: "detached" });
-  assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 생초콜릿", "<b>굵게</b>", LONG_MEMO]);
-  assert.equal(await input.inputValue(), "선크림", "다른 줄을 고치자 적던 글자가 지워짐");
+  assert.deepEqual(await sectionTexts(page, "buy"), ["로이스 생초콜릿"]);
+  assert.equal(await todo.inputValue(), "환전", "다른 줄을 고치자 적던 글자가 지워짐");
   await page.getByRole("button", { name: "로이스 생초콜릿", exact: true }).click();
   await sheet.locator("#check-edit").fill("");
   await sheet.getByRole("button", { name: "저장" }).click();
   await sheet.getByText("내용을 입력해 주세요").waitFor();
   await sheet.getByRole("button", { name: "취소" }).click();
   await sheet.waitFor({ state: "detached" });
-  assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 생초콜릿", "<b>굵게</b>", LONG_MEMO]);
+  assert.deepEqual(await sectionTexts(page, "buy"), ["로이스 생초콜릿"]);
+
+  // 칸 옮기기: 체크한 '동전파스'를 할 일로 → 할 일 칸 맨 아래, 체크는 그대로, 적던 글자도 그대로
+  await box.click();
+  await sectionCount(page, "pack", "1/3");
+  await page.getByRole("button", { name: "동전파스", exact: true }).click();
+  await sheet.locator(".seg", { hasText: "할 일" }).click();
+  await sheet.getByRole("button", { name: "저장" }).click();
+  await sheet.waitFor({ state: "detached" });
+  assert.deepEqual(await sectionTexts(page, "pack"), ["<b>굵게</b>", LONG_MEMO]);
+  assert.deepEqual(await sectionTexts(page, "todo"), ["동전파스"]);
+  assert.ok(await page.getByRole("checkbox", { name: "동전파스" }).isChecked(), "칸을 옮기자 체크가 풀림");
+  assert.equal(await checkSection(page, "todo").locator(".check-count").innerText(), "1/1");
+  assert.equal(await todo.inputValue(), "환전", "칸을 옮기자 적던 글자가 지워짐");
 
   // [삭제]는 한 번 묻는다: '취소'하면 그대로, '확인'하면 사라진다
   await page.getByRole("button", { name: "<b>굵게</b>", exact: true }).click();
@@ -1020,29 +1048,30 @@ async function checklist(page, context, tag) {
   assert.equal(await sheet.count(), 1, "삭제를 취소했는데 시트가 닫힘");
   await sheet.getByRole("button", { name: "삭제" }).click();
   await sheet.waitFor({ state: "detached" });
-  assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 생초콜릿", LONG_MEMO]);
-  assert.equal(await input.inputValue(), "선크림", "다른 줄을 지우자 적던 글자가 지워짐");
-  await input.fill("");
+  assert.deepEqual(await sectionTexts(page, "pack"), [LONG_MEMO]);
+  assert.equal(await buy.inputValue(), "선크림", "다른 줄을 지우자 적던 글자가 지워짐");
+  await todo.fill("");
+  await buy.fill("");
 
-  // 하나를 체크해 두면 새로 고침해도 그대로
-  await page.getByRole("checkbox", { name: "로이스 생초콜릿" }).click();
-  await page.locator("h2.group", { hasText: "체크한 것 1" }).waitFor();
   await assertTapTargets(page, ".checklist-view a, .checklist-view button, .checklist-view input[type=checkbox]");
   await assertNoDoubleTapZoom(page, ".checklist-view a, .checklist-view button, .checklist-view input, .checklist-view label");
   await assertInputFont(page, TEXT_INPUTS(".checklist-view"));
-  await page.screenshot({ path: path.join(SHOTS, `${tag}-checklist.png`) });
-  await page.reload();
-  await page.locator("h2.group", { hasText: "체크한 것 1" }).waitFor();
-  assert.deepEqual(await checkTexts(page), ["동전파스", LONG_MEMO]);
-  assert.deepEqual(await checkTexts(page, "done"), ["로이스 생초콜릿"]);
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-checklist.png`), fullPage: true });
 
-  // ←: 보던 날의 일정 화면으로. 머리줄에 남은 수가 보인다
+  // 새로 고침해도 그대로. 저장된 항목마다 칸(group)이 있다
+  await page.reload();
+  await checkSection(page, "todo").locator(".check-row").first().waitFor();
+  assert.deepEqual(await sectionTexts(page, "todo"), ["동전파스"]);
+  assert.ok(await page.getByRole("checkbox", { name: "동전파스" }).isChecked());
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("travel-app:v1")).trips[0].checklist.map((c) => [c.text, c.group]));
+  assert.deepEqual(saved, [["여권", "etc"], ["로이스 생초콜릿", "buy"], [LONG_MEMO, "pack"], ["동전파스", "todo"]]);
+
+  // ←: 보던 날의 일정 화면으로. 머리줄에 모든 칸을 합친 남은 수가 보인다
   await page.getByRole("link", { name: "일정으로" }).click();
   await page.waitForURL(/#\/trip\/t2\?day=2026-12-15$/);
   await checklistLink(page).waitFor();
-  assert.equal(await page.locator(".day-pill[aria-current=page]").innerText(), "Day 2");
-  assert.equal(await checklistLink(page).getAttribute("aria-label"), "체크리스트, 남은 것 2개");
-  assert.equal(await checklistLink(page).locator(".head-badge").innerText(), "2");
+  assert.equal(await checklistLink(page).getAttribute("aria-label"), "체크리스트, 남은 것 3개");
+  assert.equal(await checklistLink(page).locator(".head-badge").innerText(), "3");
   await assertTapTargets(page);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-checklist-head.png`) });
 

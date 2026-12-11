@@ -7,7 +7,7 @@ import {
   setLastTrip, sortTrips, defaultDay,
   addItem, updateItem, deleteItem, moveItem, moveItemToDay, reorderItem, toggleDone, setNotice, mapUrl, mapLabel,
   exportJson, importJson, backupFileName, stalePins, setPin, setDest,
-  addCheck, toggleCheck, updateCheck, deleteCheck,
+  addCheck, toggleCheck, updateCheck, deleteCheck, CHECK_GROUPS, CHECK_GROUP_LABELS,
 } from "./store.js";
 import { load, save, openStorage } from "./storage.js";
 import {
@@ -931,56 +931,72 @@ function noticeSheet(trip, date) {
   ]);
 }
 
-// ---- 체크리스트(여행마다 살 것·챙길 것) ----
-// 칸에 적다 만 글자. 다른 줄을 체크하거나 고쳐서 화면을 다시 그려도 칸에 남긴다(여행마다 따로)
-let checkDraft = { tripId: null, text: "" };
+// ---- 체크리스트(여행마다 네 칸: 챙길 것·살 것·할 일·기타) ----
+// 칸마다 적다 만 글자. 다른 줄을 체크하거나 고쳐서 화면을 다시 그려도 그 칸에 남긴다(여행마다 따로)
+const emptyDrafts = () => Object.fromEntries(CHECK_GROUPS.map((g) => [g, ""]));
+let checkDrafts = { tripId: null, texts: emptyDrafts() };
+const draftsFor = (tripId) => {
+  if (checkDrafts.tripId !== tripId) checkDrafts = { tripId, texts: emptyDrafts() };
+  return checkDrafts.texts;
+};
 
-function checklistView(trip, route) {
-  const checks = trip.checklist ?? [];
-  const todo = checks.filter((c) => !c.done);
-  const done = checks.filter((c) => c.done); // 저장 순서 그대로: 체크를 풀면 원래 자리로 돌아간다
+/** 한 칸: 제목과 체크한 수, 흰 카드 안의 줄들, 맨 아래 적는 칸 */
+function checkGroupSection(trip, group, checks) {
+  const label = CHECK_GROUP_LABELS[group];
+  const drafts = draftsFor(trip.id);
+  const done = checks.filter((c) => c.done).length;
   const input = h("input", {
-    id: "check-text", type: "text", placeholder: "살 것·챙길 것 적기…", "aria-label": "살 것·챙길 것", autocomplete: "off",
-    value: checkDraft.tripId === trip.id ? checkDraft.text : "",
+    id: `check-text-${group}`, type: "text", placeholder: `＋ ${label} 추가`, "aria-label": `${label} 추가`, autocomplete: "off",
+    value: drafts[group],
     onInput: () => {
-      checkDraft = { tripId: trip.id, text: input.value };
+      draftsFor(trip.id)[group] = input.value;
     },
   });
   const add = (e) => {
     e.preventDefault();
-    const next = addCheck(state, trip.id, input.value);
+    const next = addCheck(state, trip.id, input.value, group);
     if (next === state) return; // 빈 글자는 붙이지 않는다
-    checkDraft = { tripId: trip.id, text: "" };
+    draftsFor(trip.id)[group] = "";
     commit(next);
-    // 다시 그린 칸에 커서를 둔다. 같은 처리 안이라 폰 자판이 닫히지 않고 바로 다음 것을 적는다
-    app.querySelector("#check-text")?.focus();
+    // 다시 그린 같은 칸에 커서를 둔다. 같은 처리 안이라 폰 자판이 닫히지 않고 바로 다음 것을 적는다
+    app.querySelector(`#check-text-${group}`)?.focus();
   };
-  const row = (check) => h("li", { class: "check-row" },
+  // 체크해도 줄을 긋거나 자리를 옮기지 않는다: 네모가 채워지고 글자만 흐려진다
+  const row = (check) => h("li", { class: `check-row${check.done ? " done" : ""}` },
     h("label", { class: "check-hit" },
       h("input", {
-        class: "item-check", type: "checkbox", checked: check.done, "aria-label": check.text,
+        class: "check-box", type: "checkbox", checked: check.done, "aria-label": check.text,
         onChange: () => commit(toggleCheck(state, trip.id, check.id)),
       })),
     h("button", { class: "check-text", type: "button", onClick: () => checkSheet(trip, check) }, check.text));
-  const day = trip.days[route.day] ? `?day=${route.day}` : "";
+  return h("section", { class: "check-group", "data-group": group, "aria-labelledby": `check-h-${group}` },
+    h("h2", { class: "check-group-title", id: `check-h-${group}` },
+      h("span", { class: "check-group-name" }, label),
+      checks.length > 0 && h("span", { class: "check-count" }, `${done}/${checks.length}`)),
+    h("div", { class: "check-card" },
+      checks.length > 0 && h("ul", { class: "check-list" }, checks.map(row)),
+      h("form", { class: "check-add", onSubmit: add },
+        input,
+        h("button", { class: "check-add-btn", type: "submit" }, "추가"))));
+}
 
+function checklistView(trip, route) {
+  const checks = trip.checklist ?? [];
+  const day = trip.days[route.day] ? `?day=${route.day}` : "";
   return h("section", { class: "view checklist-view" },
     h("header", { class: "topbar" },
       h("a", { class: "icon-btn back-btn", href: `#/trip/${trip.id}${day}`, "aria-label": "일정으로" }, icon("back", 24)),
       h("div", { class: "trip-title" },
         h("h1", {}, "체크리스트"),
         h("div", { class: "trip-dates" }, trip.name))),
-    h("form", { class: "check-add", onSubmit: add },
-      input,
-      h("button", { class: "btn btn-primary", type: "submit" }, "추가")),
-    checks.length === 0 && h("p", { class: "empty" }, "살 것이나 챙길 것을 적어 보세요."),
-    todo.length > 0 && h("ul", { class: "check-list" }, todo.map(row)),
-    done.length > 0 && h("h2", { class: "group" }, `체크한 것 ${done.length}`),
-    done.length > 0 && h("ul", { class: "check-list checked" }, done.map(row)));
+    CHECK_GROUPS.map((group) => checkGroupSection(trip, group, checks.filter((c) => c.group === group))));
 }
 
 function checkSheet(trip, check) {
   const error = h("p", { class: "form-error", role: "alert" });
+  const groupRadio = (group) => h("label", { class: "seg" },
+    h("input", { type: "radio", name: "check-group", value: group, checked: group === check.group }),
+    h("span", {}, CHECK_GROUP_LABELS[group]));
   let dialog;
   const onSave = (e) => {
     e.preventDefault();
@@ -989,8 +1005,9 @@ function checkSheet(trip, check) {
       error.textContent = "내용을 입력해 주세요";
       return;
     }
+    const group = dialog.querySelector("input[name=check-group]:checked")?.value ?? check.group;
     dialog.close();
-    commit(updateCheck(state, trip.id, check.id, text));
+    commit(updateCheck(state, trip.id, check.id, { text, group }));
   };
   const remove = () => {
     if (!confirm(`'${check.text}'을(를) 지울까요?`)) return;
@@ -999,6 +1016,8 @@ function checkSheet(trip, check) {
   };
   dialog = openSheet("체크리스트 고치기", [
     h("label", { class: "field" }, "내용", h("input", { id: "check-edit", type: "text", value: check.text, autocomplete: "off" })),
+    h("fieldset", { class: "field" }, h("legend", {}, "칸"),
+      h("div", { class: "segmented four" }, CHECK_GROUPS.map(groupRadio))),
     error,
   ], [
     h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),

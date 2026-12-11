@@ -605,31 +605,51 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
 .wheel-row.d1 { font-size: 22px; color: var(--muted); }
 .wheel-row.d2 { color: #6b7684; }
 
-/* ---- 체크리스트 ---- */
+/* ---- 체크리스트: 네 칸(챙길 것·살 것·할 일·기타), 칸마다 흰 카드와 맨 아래 적는 줄 ---- */
 .checklist-view .trip-title { flex: 1; min-width: 0; }
 .checklist-view .trip-title h1 { line-height: 26px; }
-/* 적는 칸과 [추가]를 한 상자에 */
-.check-add {
-  display: flex; align-items: center; gap: 8px; margin: 8px 0 16px; padding: 5px 5px 5px 16px;
-  background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius);
+.check-group { margin-top: 18px; }
+.check-group-title { display: flex; align-items: baseline; gap: 8px; margin: 0 4px 8px; font-size: 16px; line-height: 22px; font-weight: 800; }
+.check-count { font-size: 13px; font-weight: 700; color: #6B5E52; font-variant-numeric: tabular-nums; }
+.check-card {
+  background: var(--card); border-radius: 18px; overflow: hidden;
+  box-shadow: 0 1px 2px rgba(60, 40, 20, .06), 0 6px 16px rgba(60, 40, 20, .06);
 }
-.check-add:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59, 91, 253, .16); }
-.check-add input {
-  flex: 1; min-width: 0; min-height: var(--tap); padding: 0; border: 0; outline: none; background: none;
-  font: inherit; font-size: 16px; color: var(--text); -webkit-appearance: none; appearance: none;
-}
-.check-add .btn { width: auto; flex: none; min-height: var(--tap); padding: 0 18px; border-radius: 12px; font-size: 16px; }
-.check-list { list-style: none; margin: 0; padding: 0 4px; background: var(--card); border-radius: var(--radius); }
+.check-list { list-style: none; margin: 0; padding: 0 4px; }
 .check-row { display: flex; align-items: center; gap: 2px; }
-.check-row + .check-row { border-top: 1px solid var(--line-soft); }
+.check-row + .check-row { border-top: 1px solid #F1E8DA; }
 .check-text {
   flex: 1; min-width: 0; min-height: 52px; padding: 12px 12px 12px 2px; border: 0; background: none; cursor: pointer;
   font: inherit; font-size: 16px; color: var(--text); text-align: left; overflow-wrap: anywhere;
 }
-.check-text:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 10px; }
-/* 체크한 것: 흐리게, 줄 긋기 */
-.check-list.checked .check-text { color: var(--muted); text-decoration: line-through; }
-.check-list.checked .item-check { opacity: .55; }
+.check-text:focus-visible { outline: 2px solid #2B2A28; outline-offset: -2px; border-radius: 10px; }
+/* 체크한 것: 줄을 긋지 않고 그 자리에, 글자만 흐리게(흰 바탕 6.3:1) */
+.check-row.done .check-text { color: #6B5E52; }
+/* 네모 체크칸: 22px로 보이고 누르는 곳은 44px(.check-hit). 안 체크한 테두리는 흰 바탕 3.3:1 */
+.check-box {
+  -webkit-appearance: none; appearance: none; flex: none; margin: 0; width: 22px; height: 22px; border-radius: 6px;
+  border: 2px solid #9A8B7A; background: #fff center / 16px no-repeat; cursor: pointer;
+}
+.check-box:checked {
+  border-color: #2B2A28; background-color: #2B2A28;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+}
+.check-box:focus-visible { outline: 2px solid #2B2A28; outline-offset: 2px; }
+/* 적는 줄: 카드 맨 아래. 항목이 있으면 위에 가는 선 */
+.check-add { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 14px; }
+.check-list + .check-add { border-top: 1px solid #F1E8DA; }
+.check-add:focus-within { box-shadow: inset 0 0 0 2px #2B2A28; border-radius: 0 0 18px 18px; }
+.check-add:only-child:focus-within { border-radius: 18px; }
+.check-add input {
+  flex: 1; min-width: 0; min-height: var(--tap); padding: 0; border: 0; outline: none; background: none;
+  font: inherit; font-size: 16px; color: var(--text); -webkit-appearance: none; appearance: none;
+}
+.check-add input::placeholder { color: #6B5E52; opacity: 1; }
+.check-add-btn {
+  flex: none; min-width: var(--tap); min-height: var(--tap); padding: 0 14px; border: 0; border-radius: 12px;
+  background: #F1E8DA; color: #2B2A28; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer;
+}
+.check-add-btn:focus-visible { outline: 2px solid #2B2A28; outline-offset: 2px; }
 
 /* ---- 백업 ---- */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
