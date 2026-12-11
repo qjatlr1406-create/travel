@@ -152,6 +152,16 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   -webkit-appearance: none; appearance: none;
 }
 .field textarea { min-height: 76px; resize: vertical; font-weight: 400; }
+/* 여행 기간 줄: 입력 칸처럼 보이고, 누르면 달력이 올라온다 */
+.period-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 50px;
+  padding: 0 14px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--card);
+  font: inherit; font-size: 16px; font-weight: 700; color: var(--text); text-align: left; cursor: pointer;
+}
+.period-row:focus-visible { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59, 91, 253, .16); }
+.period-row svg { flex: none; color: var(--muted); }
+.period-value { min-width: 0; overflow-wrap: anywhere; }
+.period-value.placeholder { color: var(--muted); font-weight: 500; }
 .field input:focus, .field textarea:focus, .search-row input:focus {
   outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59, 91, 253, .16);
 }
@@ -490,6 +500,34 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
 .when-label svg, .when-right svg { flex: none; color: var(--muted); }
 .when-right { display: flex; align-items: center; gap: 4px; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .when-value.is-none { color: var(--muted); font-size: 16px; font-weight: 600; }
+
+/* ---- 여행 기간 달력 ---- */
+.range-sheet .sheet-body { gap: 4px; padding: 0 12px 16px; }
+.range-text { margin: 0; min-height: 24px; text-align: center; font-size: 16px; font-weight: 700; color: var(--primary-text); }
+.cal-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 2px 0; }
+.cal-title { margin: 0; font-size: 17px; font-weight: 800; }
+.cal-nav {
+  width: var(--tap); height: var(--tap); border: 0; border-radius: 50%; background: none; color: var(--label);
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; }
+.cal-week { height: 30px; line-height: 30px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.cal-grid { row-gap: 2px; }
+.cal-week .sun, .cal-day.sun { color: var(--danger); }
+.cal-week .sat, .cal-day.sat { color: var(--primary-text); }
+/* 칸 뒤의 연파랑 띠: 사이 칸은 꽉, 시작은 오른쪽 반, 끝은 왼쪽 반 */
+.cal-cell { height: 46px; display: flex; align-items: center; justify-content: center; }
+.cal-cell.band { background: #e8edff; }
+.cal-cell.band-start { background: linear-gradient(to right, transparent 50%, #e8edff 50%); }
+.cal-cell.band-end { background: linear-gradient(to left, transparent 50%, #e8edff 50%); }
+.cal-day {
+  width: var(--tap); height: var(--tap); border: 0; border-radius: 50%; background: transparent; color: var(--text);
+  font: inherit; font-size: 16px; font-weight: 500; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.cal-day.today { font-weight: 800; box-shadow: inset 0 0 0 1.5px #c5cbd3; }
+.cal-day.is-start, .cal-day.is-end { background: var(--primary); color: #fff; font-weight: 800; box-shadow: none; }
+.cal-day:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.range-sheet .btn-primary:disabled { background: #b9c4fe; border-color: #b9c4fe; color: #fff; cursor: default; opacity: 1; }
 
 /* ---- 시간 바퀴 ---- */
 .time-sheet .sheet-body { padding-top: 14px; padding-bottom: 24px; }

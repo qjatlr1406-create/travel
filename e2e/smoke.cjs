@@ -17,10 +17,34 @@ const DEVICES = [
 
 const seen = (page, text) => page.getByText(text, { exact: false }).first().waitFor({ timeout: 4000 });
 
+/** 기간 달력에서 그 날짜가 보일 때까지 달을 넘기고 누른다 */
+async function tapDay(cal, date) {
+  const [y, m] = date.split("-").map(Number);
+  const want = `${y}년 ${m}월`;
+  for (let i = 0; i < 36; i++) {
+    const title = await cal.locator(".cal-title").innerText();
+    if (title === want) break;
+    const [ty, tm] = title.match(/\d+/g).map(Number);
+    await cal.getByRole("button", { name: ty * 12 + tm < y * 12 + m ? "다음 달" : "이전 달" }).click();
+  }
+  assert.equal(await cal.locator(".cal-title").innerText(), want);
+  await cal.locator(`.cal-day[data-date="${date}"]`).click();
+}
+
+/** 여행 설정의 '여행 기간' 줄을 눌러 달력에서 시작·끝 날짜를 누르고 [완료] */
+async function pickPeriod(page, start, end) {
+  await page.locator("#trip-period").click();
+  const cal = page.locator("dialog.range-sheet[open]");
+  await cal.waitFor();
+  await tapDay(cal, start);
+  await tapDay(cal, end);
+  await cal.getByRole("button", { name: "완료" }).click();
+  await cal.waitFor({ state: "detached" });
+}
+
 async function fillTrip(page, { name, start, end, region }) {
   await page.locator("#trip-name").fill(name);
-  await page.locator("#trip-start").fill(start);
-  await page.locator("#trip-end").fill(end);
+  await pickPeriod(page, start, end);
   await page.locator(".seg", { hasText: region === "domestic" ? "국내" : "해외" }).click();
   await page.getByRole("button", { name: "저장" }).click();
 }
@@ -32,11 +56,28 @@ async function listAndTripForm(page, tag) {
   await page.getByRole("button", { name: "새 여행" }).click();
   await page.waitForURL(/#\/new$/);
 
-  await fillTrip(page, { name: "강릉 1박", start: "2027-02-15", end: "2027-02-14", region: "domestic" });
-  await seen(page, "종료일이 시작일보다 빠릅니다");
+  // 기간 없이 저장하면 알려 준다
+  await page.locator("#trip-name").fill("강릉 1박");
+  await page.locator(".seg", { hasText: "국내" }).click();
+  assert.equal(await page.locator("#trip-period .period-value").innerText(), "날짜를 골라 주세요");
+  await page.getByRole("button", { name: "저장" }).click();
+  await seen(page, "시작일과 종료일을 입력해 주세요");
   assert.match(page.url(), /#\/new$/);
 
-  await fillTrip(page, { name: "강릉 1박", start: "2027-02-14", end: "2027-02-15", region: "domestic" });
+  // 달력: 2.15 다음에 더 이른 2.14를 누르면 2.14가 새 시작이 되고, 끝을 누를 때까지 [완료]는 못 누른다
+  await page.locator("#trip-period").click();
+  const cal = page.locator("dialog.range-sheet[open]");
+  await cal.waitFor();
+  await tapDay(cal, "2027-02-15");
+  await tapDay(cal, "2027-02-14");
+  assert.equal(await cal.locator(".range-text").innerText(), "2027.2.14(일) – 끝 날짜를 눌러 주세요");
+  assert.ok(await cal.getByRole("button", { name: "완료" }).isDisabled(), "끝 날짜 전에는 [완료]를 못 누른다");
+  await tapDay(cal, "2027-02-15");
+  assert.equal(await cal.locator(".range-text").innerText(), "2027.2.14(일) – 2.15(월) · 1박 2일");
+  await cal.getByRole("button", { name: "완료" }).click();
+  await cal.waitFor({ state: "detached" });
+  assert.equal(await page.locator("#trip-period .period-value").innerText(), "2027.2.14(일) – 2.15(월) · 1박 2일");
+  await page.getByRole("button", { name: "저장" }).click();
   await page.waitForURL(/#\/trip\/[\w-]+/);
   await page.locator("h1", { hasText: "강릉 1박" }).waitFor();
 
@@ -241,6 +282,7 @@ async function backupRestore(page, context, tag) {
 // ---- 홈 화면 앱과 오프라인: 앱 파일을 폰에 보관해 두고, 인터넷 없이 열어도 목록과 일정이 보인다 ----
 const NEW_FILES = [
   "js/route.js", "js/config.js", "js/ui.js", "js/mapPanel.js", "js/placeSearch.js", "js/maps/google.js", "js/timeWheel.js",
+  "js/rangeCalendar.js",
 ];
 
 async function offlineApp(page, context, tag) {
@@ -455,6 +497,98 @@ async function overseasTimeline(page, context, tag) {
   await page.waitForFunction((f) => document.querySelector(".map-area [data-fit]")?.dataset.fit === f,
     `${HAKATA.lat},${HAKATA.lng};${CANAL.lat},${CANAL.lng}`);
   assert.equal(await page.locator(".map-area .fake-pin").count(), 0);
+}
+
+// ---- 여행 기간 달력 ----
+// p1: 올해가 아닌 여행(2027.2.14~15), 2.15에 일정이 하나 있다
+const PERIOD_TRIP = {
+  version: 2,
+  lastTripId: null,
+  trips: [{
+    id: "p1", name: "강릉 겨울", start: "2027-02-14", end: "2027-02-15", region: "domestic", dest: null, checklist: [],
+    days: {
+      "2027-02-14": { notice: "", items: [] },
+      "2027-02-15": { notice: "", items: [
+        { id: "c1", time: "", title: "커피거리", status: "planned", memo: "", place: "", done: false, pin: null },
+      ] },
+    },
+  }],
+};
+
+async function tripPeriod(page, context, tag) {
+  await seed(context, PERIOD_TRIP);
+  await page.goto(new URL("#/new", BASE).href);
+  const cal = page.locator("dialog.range-sheet[open]");
+  const done = cal.getByRole("button", { name: "완료" });
+  const rangeText = cal.locator(".range-text");
+  const periodValue = page.locator("#trip-period .period-value");
+
+  // 새 여행은 이번 달(오늘의 해·달)로 열리고, 오늘 표시가 하나 있다
+  await page.locator("#trip-period").click();
+  await cal.waitFor();
+  const now = new Date();
+  assert.equal(await cal.locator(".cal-title").innerText(), `${now.getFullYear()}년 ${now.getMonth() + 1}월`);
+  assert.equal(await cal.locator(".cal-day.today").count(), 1);
+  assert.equal(await rangeText.innerText(), "시작 날짜를 눌러 주세요");
+  assert.ok(await done.isDisabled(), "아무것도 고르지 않으면 [완료]를 못 누른다");
+
+  // 시작 → 끝: 위 글자, 사이 칸, 눌린 표시, 일요일 빨강·토요일 파랑
+  await tapDay(cal, "2026-12-14");
+  assert.equal(await rangeText.innerText(), "12.14(월) – 끝 날짜를 눌러 주세요");
+  await tapDay(cal, "2026-12-16");
+  assert.equal(await rangeText.innerText(), "12.14(월) – 12.16(수) · 2박 3일");
+  assert.deepEqual(await cal.locator(".cal-day.in-range").evaluateAll((els) => els.map((el) => el.dataset.date)), ["2026-12-15"]);
+  const day14 = cal.locator('.cal-day[data-date="2026-12-14"]');
+  assert.equal(await day14.getAttribute("aria-label"), "12월 14일");
+  assert.equal(await day14.getAttribute("aria-pressed"), "true");
+  assert.match(await day14.getAttribute("class"), /\bis-start\b/);
+  assert.match(await cal.locator('.cal-day[data-date="2026-12-16"]').getAttribute("class"), /\bis-end\b/);
+  assert.equal(await cal.locator('.cal-day[data-date="2026-12-15"]').getAttribute("aria-pressed"), "false");
+  assert.match(await cal.locator('.cal-day[data-date="2026-12-13"]').getAttribute("class"), /\bsun\b/);
+  assert.match(await cal.locator('.cal-day[data-date="2026-12-19"]').getAttribute("class"), /\bsat\b/);
+  await assertTapTargets(page, "dialog.range-sheet .cal-day, dialog.range-sheet .cal-nav, dialog.range-sheet .sheet-buttons button");
+  const overflow = await cal.evaluate((el) => el.scrollWidth - el.clientWidth);
+  assert.ok(overflow <= 0, `달력이 가로로 ${overflow}px 넘침`);
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-period.png`) });
+  await done.click();
+  await cal.waitFor({ state: "detached" });
+  assert.equal(await periodValue.innerText(), "12.14(월) – 12.16(수) · 2박 3일");
+
+  // 같은 날을 두 번 누르면 당일치기. [취소]하면 원래 기간 그대로
+  await page.locator("#trip-period").click();
+  await cal.waitFor();
+  assert.equal(await cal.locator(".cal-title").innerText(), "2026년 12월");
+  await tapDay(cal, "2026-12-20");
+  await tapDay(cal, "2026-12-20");
+  assert.equal(await rangeText.innerText(), "12.20(일) · 당일치기");
+  await cal.getByRole("button", { name: "취소" }).click();
+  await cal.waitFor({ state: "detached" });
+  assert.equal(await periodValue.innerText(), "12.14(월) – 12.16(수) · 2박 3일");
+
+  // 올해가 아닌 여행의 설정: 달력이 그 여행의 달에서 열린다
+  await page.goto(new URL("#/trip/p1/edit", BASE).href);
+  assert.equal(await periodValue.innerText(), "2027.2.14(일) – 2.15(월) · 1박 2일");
+  await page.locator("#trip-period").click();
+  await cal.waitFor();
+  assert.equal(await cal.locator(".cal-title").innerText(), "2027년 2월");
+
+  // 일정이 있는 2.15를 빼면 저장할 때 묻는다. '취소'하면 기간도 일정도 그대로
+  await tapDay(cal, "2027-02-14");
+  await tapDay(cal, "2027-02-14");
+  await done.click();
+  await cal.waitFor({ state: "detached" });
+  page.removeAllListeners("dialog");
+  const asked = new Promise((resolve) => page.once("dialog", (d) => {
+    resolve(d.message());
+    d.dismiss();
+  }));
+  await page.getByRole("button", { name: "저장" }).click();
+  assert.match(await asked, /일정이 지워져요/);
+  page.on("dialog", (d) => d.accept());
+  assert.match(page.url(), /#\/trip\/p1\/edit$/);
+  await page.goto(new URL("#/trip/p1?day=2027-02-15", BASE).href);
+  await card(page, "커피거리").waitFor();
+  assert.equal(await page.locator(".day-pill").count(), 2);
 }
 
 // ---- 일정을 다른 날로 옮기기 (일정 시트의 Day 칩) ----
@@ -891,8 +1025,7 @@ async function tripDestination(page, context, tag) {
 
   // 해외를 골랐을 때만 여행지 칸이 보인다
   await page.locator("#trip-name").fill("후쿠오카 가족여행");
-  await page.locator("#trip-start").fill("2026-12-14");
-  await page.locator("#trip-end").fill("2026-12-16");
+  await pickPeriod(page, "2026-12-14", "2026-12-16");
   assert.equal(await dest.isVisible(), false);
   await page.locator(".seg", { hasText: "해외" }).click();
   await dest.waitFor();
@@ -1147,6 +1280,7 @@ const SCENARIOS = [
   ["기본 흐름", mainFlow],
   ["여행 목록", tripList],
   ["시간 바퀴", timeWheel],
+  ["여행 기간", tripPeriod],
   ["해외 여행 일정", overseasTimeline, { fakeMaps: true }],
   ["다른 날로 옮기기", moveToDay, { fakeMaps: true }],
   ["지도", mapPanel, { fakeMaps: true }],

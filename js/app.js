@@ -18,6 +18,7 @@ import { mapsStatus, ensureMaps, retryMaps, onMapsChange, mainMap } from "./mapP
 import { placeDetails } from "./maps/google.js";
 import { placeSearch, miniMapBox, metaOf } from "./placeSearch.js";
 import { pickTime } from "./timeWheel.js";
+import { pickRange } from "./rangeCalendar.js";
 
 const app = document.getElementById("app");
 
@@ -224,13 +225,31 @@ function tripForm(trip) {
   const destPart = destEditor(trip?.dest ?? null);
   destPart.el.hidden = trip?.region !== "overseas";
 
+  // 여행 기간: 줄을 누르면 달력이 올라온다. 고른 값은 숨은 칸(#trip-start, #trip-end)에 두고 [저장]할 때 읽는다
+  const startInput = h("input", { id: "trip-start", type: "hidden", value: trip?.start ?? "" });
+  const endInput = h("input", { id: "trip-end", type: "hidden", value: trip?.end ?? "" });
+  const periodValue = h("span", { class: "period-value" });
+  const showPeriod = () => {
+    const picked = Boolean(startInput.value && endInput.value);
+    periodValue.textContent = picked ? periodText({ start: startInput.value, end: endInput.value }, todayStr()) : "날짜를 골라 주세요";
+    periodValue.classList.toggle("placeholder", !picked);
+  };
+  showPeriod();
+  const periodRow = h("button", {
+    id: "trip-period", class: "period-row", type: "button",
+    onClick: async () => {
+      const picked = await pickRange({ start: startInput.value, end: endInput.value }, todayStr());
+      if (!picked) return;
+      startInput.value = picked.start;
+      endInput.value = picked.end;
+      showPeriod();
+    },
+  }, periodValue, icon("calendar", 20));
+
   const form = h("form", { class: "form", novalidate: true },
     h("label", { class: "field" }, "여행 이름",
       h("input", { id: "trip-name", type: "text", value: trip?.name ?? "", placeholder: "예: 오사카 가족여행", autocomplete: "off" })),
-    h("div", { class: "row" },
-      h("label", { class: "field" }, "시작일", h("input", { id: "trip-start", type: "date", value: trip?.start ?? "" })),
-      h("label", { class: "field" }, "종료일", h("input", { id: "trip-end", type: "date", value: trip?.end ?? "" })),
-    ),
+    h("label", { class: "field" }, "여행 기간", periodRow, startInput, endInput),
     h("fieldset", { class: "field" }, h("legend", {}, "국내 / 해외"),
       h("div", { class: "segmented" }, radio("domestic", "국내"), radio("overseas", "해외")),
       h("p", { class: "hint" }, "국내 여행은 네이버 지도, 해외 여행은 구글 지도로 장소를 열어요.")),
