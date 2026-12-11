@@ -89,6 +89,10 @@ async function listAndTripForm(page, tag) {
   assert.match(cardText, /국내/);
   assert.equal(await card.locator(".trip-period").innerText(), "2027.2.14(일) – 2.15(월) · 1박 2일");
   assert.match(await card.locator(".hero-count").innerText(), /^D-\d+$/);
+  // 국내 큰 카드: 핀 아이콘 '국내' 알약, 흰 동그라미 안 자동차
+  assert.equal(await card.locator(".hero-badge").innerText(), "국내");
+  assert.equal(await card.locator(".hero-badge svg").count(), 1);
+  assert.equal(await card.locator(".hero-vehicle").getAttribute("data-vehicle"), "car");
   assert.match(await page.locator(".today-line").innerText(), /^\d{1,2}월 \d{1,2}일 \([일월화수목금토]\)$/);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-list.png`) });
 
@@ -1683,19 +1687,75 @@ async function tripList(page, context, tag) {
   assert.equal(await hero.locator(".trip-dest").innerText(), "후쿠오카시 · 일본");
   assert.match(await hero.locator(".hero-band").getAttribute("class"), /\bhero-overseas\b/);
 
-  // 나머지 다가오는 여행은 작은 카드에 D-29, 지난 여행은 '다녀옴'
-  const next = page.locator(".trip-card.row", { hasText: "부산 주말" });
-  assert.equal(await next.locator(".trip-chip").innerText(), "D-29");
-  assert.match(await next.locator(".trip-period").innerText(), PERIOD("1박 2일"));
-  assert.match(await next.innerText(), /국내/);
-  const past = page.locator(".trip-card.row", { hasText: "오사카 가족여행" });
+  // A 다이어리: 아이보리 바탕, 모래색 [백업], 어두운 [+ 새 여행]
+  const bgOf = (loc) => loc.evaluate((el) => getComputedStyle(el).backgroundColor);
+  assert.equal(await bgOf(page.locator("body")), "rgb(250, 246, 239)");
+  assert.equal(await bgOf(page.locator(".list-top .pill-btn")), "rgb(241, 232, 218)");
+  assert.equal(await bgOf(page.locator(".new-trip")), "rgb(43, 42, 40)");
+  // 큰 카드: 모래색 띠, 흰 동그라미 안 비행기, 지구 아이콘 '해외' 알약, D-3은 32px #C0390B
+  assert.equal(await bgOf(hero.locator(".hero-band")), "rgb(239, 229, 211)");
+  assert.equal(await bgOf(hero.locator(".hero-vehicle")), "rgb(255, 255, 255)");
+  assert.equal(await hero.locator(".hero-vehicle").getAttribute("data-vehicle"), "plane");
+  assert.equal(await hero.locator(".hero-badge").innerText(), "해외");
+  assert.equal(await hero.locator(".hero-badge svg").count(), 1);
+  assert.deepEqual(await hero.locator(".hero-count").evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).fontSize]),
+    ["rgb(192, 57, 11)", "32px"]);
+
+  // 나머지 여행은 표 모양: 떼는 칸(시작 월·일), 홈 두 개, 점선, 오른쪽 D-29. 지난 여행은 '다녀옴'
+  const TICKET_SUB = (region) => new RegExp(`^(\\d{4}\\.)?\\d{1,2}\\.\\d{1,2}\\([일월화수목금토]\\) – (\\d{4}\\.)?\\d{1,2}\\.\\d{1,2}\\([일월화수목금토]\\) · ${region}$`);
+  const next = page.locator(".trip-card.ticket", { hasText: "부산 주말" });
+  const busan = dayFromToday(29);
+  assert.equal(await next.locator(".ticket-stub .ticket-month").innerText(), `${Number(busan.slice(5, 7))}월`);
+  assert.equal(await next.locator(".ticket-stub .ticket-day").innerText(), String(Number(busan.slice(8, 10))));
+  assert.deepEqual(await next.locator(".ticket-stub").evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]),
+    ["rgb(234, 245, 238)", "rgb(11, 122, 82)"]);
+  assert.match(await next.locator(".ticket-sub").innerText(), TICKET_SUB("국내"));
+  assert.equal(await next.locator(".ticket-when").innerText(), "D-29");
+  assert.equal(await next.locator(".ticket-notch").count(), 2);
+  assert.equal(await next.locator(".ticket-main").evaluate((el) => getComputedStyle(el).borderLeftStyle), "dashed");
+  const past = page.locator(".trip-card.ticket", { hasText: "오사카 가족여행" });
   assert.match(await past.getAttribute("class"), /\bpast\b/);
-  assert.equal(await past.locator(".trip-chip").innerText(), "다녀옴");
+  assert.equal(await bgOf(past.locator(".ticket-stub")), "rgb(241, 232, 218)");
+  assert.match(await past.locator(".ticket-sub").innerText(), TICKET_SUB("해외"));
+  assert.equal(await past.locator(".ticket-when").innerText(), "다녀옴");
+
+  // 큰 카드·표 카드의 모든 글자는 제 바탕과 대비 4.5:1 이상
+  const texts = await page.$$eval(".trip-card, .trip-card *", (els) => els
+    .filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))
+    .map((el) => {
+      let bg = "rgb(255, 255, 255)";
+      for (let p = el; p; p = p.parentElement) {
+        const c = getComputedStyle(p).backgroundColor;
+        if (c !== "rgba(0, 0, 0, 0)" && c !== "transparent") {
+          bg = c;
+          break;
+        }
+      }
+      return [el.textContent.trim(), getComputedStyle(el).color, bg];
+    }));
+  assert.ok(texts.length >= 10, `글자 ${texts.length}개`);
+  for (const [text, fg, bg] of texts) {
+    const ratio = contrastRatio(fg, bg);
+    assert.ok(ratio >= 4.5, `'${text}'의 대비 ${ratio.toFixed(2)}:1 (${fg} / ${bg})`);
+  }
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `가로로 ${overflow}px 넘침`);
   await assertTapTargets(page, ".trip-card, .list-top a, .bottom-actions button");
   await page.screenshot({ path: path.join(SHOTS, `${tag}-list-new.png`) });
+
+  // 띄어쓰기 없는 아주 긴 이름도 큰 카드·표 카드에서 옆으로 넘치지 않는다(줄을 바꾼다)
+  const longNames = listTrips(3);
+  for (const t of longNames.trips) t.name = `${t.id}${"후쿠오카".repeat(4)}${"Fukuoka".repeat(8)}`;
+  await page.evaluate((json) => localStorage.setItem("travel-app:v1", json), JSON.stringify(longNames));
+  await page.reload();
+  await hero.waitFor();
+  assert.equal(await page.locator(".trip-card").count(), 3);
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(wide <= 0, `긴 이름에 가로로 ${wide}px 넘침`);
+  const spill = await page.$$eval(".trip-card", (els) => els.map((el) => el.scrollWidth - el.clientWidth).filter((d) => d > 0));
+  assert.deepEqual(spill, [], "긴 이름이 카드 밖으로 넘침");
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-list-long.png`) });
 
   // 여행 중이면 큰 카드에 '여행 중'과 'N일째'
   await page.evaluate((json) => localStorage.setItem("travel-app:v1", json), JSON.stringify(listTrips(-1)));

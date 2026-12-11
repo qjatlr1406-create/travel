@@ -1,21 +1,30 @@
+/* A 여행 다이어리: 아이보리 바탕, 테두리 없는 흰 카드와 부드러운 그림자, 어두운 주 버튼 */
 :root {
-  --bg: #f4f6fa;
+  --bg: #FAF6EF; /* 아이보리 */
   --card: #ffffff;
   --card-soft: #f6f7f9; /* 일정 카드 */
-  --text: #191f28;
-  --muted: #5f6b7a; /* 흰 바탕·회색 카드 위에서 대비 5:1 이상 */
-  --label: #3d4652;
-  --line: #dce1e8;
-  --line-soft: #eef0f4;
-  --primary: #3b5bfd; /* 버튼·고른 것(흰 글자와 대비 5.1:1) */
-  --primary-text: #2f4ae0; /* 연한 바탕 위 파랑 글자 */
-  --primary-soft: #eaeeff;
-  --danger: #d03b3b;
-  --domestic: #0b7a52; /* 흰 글자 바탕 */
-  --domestic-text: #0e7c4a; /* 연한 바탕 위 초록 글자 */
-  --overseas: #3b5bfd;
-  --notice-bg: #fff6d6;
-  --notice-line: #f2d675;
+  --text: #2B2A28;
+  --muted: #6B5E52; /* 흰 바탕 6.3:1, 아이보리 5.8:1, 입력 칸 5.5:1, 모래색 5.2:1 */
+  --label: #4A4038; /* 작은 이름표 */
+  --line: #E6DCCB;
+  --line-soft: #F1E8DA;
+  --field: #F6F0E7; /* 입력 칸 바탕(테두리 없음) */
+  --soft: #F1E8DA; /* 보조 버튼·아이콘 칸 */
+  --primary: #2B2A28; /* 주 버튼·고른 것(흰 글자 14:1) */
+  --primary-text: #2B2A28; /* 글자 버튼도 어두운 굵은 글자 */
+  --primary-soft: #F1E8DA;
+  --accent: #C0390B; /* D-day(흰 바탕 5.5:1) */
+  --danger: #C92A2A; /* 아이보리 위 5:1 */
+  --domestic: #0B7A52;
+  --domestic-text: #0B7A52;
+  --domestic-soft: #EAF5EE; /* 진한 초록 글자 4.8:1 */
+  --overseas: #1C5FD4;
+  --overseas-soft: #E5EEFF; /* 진한 파랑 글자 5:1 */
+  --notice-bg: #FFF3C4;
+  --notice-line: #FFF3C4;
+  --notice-text: #7A5D00; /* 안내 상자 위 5.6:1 */
+  --shadow: 0 1px 2px rgba(60, 40, 20, .06), 0 6px 16px rgba(60, 40, 20, .06);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px #2B2A28;
   --radius: 16px;
   --tap: 44px;
 }
@@ -54,7 +63,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   border-radius: 10px; font-size: 18px; color: var(--primary);
   background: none; border: 0; padding: 0 10px; cursor: pointer;
 }
-.text-btn { font-size: 16px; font-weight: 600; }
+.text-btn { font-size: 16px; font-weight: 800; }
 
 .banner { margin: 8px 16px 0; padding: 10px 12px; border-radius: 10px; font-size: 14px; }
 .banner-warn { background: var(--notice-bg); border: 1px solid var(--notice-line); }
@@ -62,77 +71,89 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .banner-error {
   background: #fde8e8; border: 1px solid #f3b4b4; color: #8f1d1d; font-weight: 600;
   position: fixed; left: 16px; right: 16px; z-index: 30; margin: 0 auto; max-width: 528px;
-  bottom: calc(84px + env(safe-area-inset-bottom)); box-shadow: 0 4px 16px rgba(20, 30, 50, .18);
+  bottom: calc(84px + env(safe-area-inset-bottom)); box-shadow: 0 4px 16px rgba(60, 40, 20, .18);
 }
 
-.group { font-size: 14px; color: var(--muted); margin: 20px 4px 8px; font-weight: 600; }
+.group { font-size: 15px; line-height: 20px; color: var(--muted); margin: 20px 4px 8px; font-weight: 800; }
 .empty { color: var(--muted); text-align: center; padding: 48px 0 16px; }
 
-/* ---- 여행 목록 ---- */
-.list-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 22px 4px 6px; }
-.today-line { font-size: 14px; color: var(--muted); font-weight: 500; }
-.list-top h1 { margin: 2px 0 0; font-size: 28px; font-weight: 800; }
+/* ---- 여행 목록(시안 A) ---- */
+.list-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 18px 0 0; }
+.today-line { font-size: 13px; line-height: 18px; color: var(--muted); font-weight: 600; }
+.list-top h1 { margin: 2px 0 0; font-size: 28px; line-height: 34px; font-weight: 800; }
+/* [백업]: 모래색 알약 */
 .pill-btn {
-  flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 16px;
-  border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--primary-text);
-  font-size: 15px; font-weight: 700;
+  flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 14px;
+  border: 0; border-radius: 14px; background: var(--soft); color: var(--text);
+  font-size: 14px; font-weight: 700;
 }
-.list-view .group { margin: 18px 6px 10px; }
+.pill-btn:focus-visible { outline: none; box-shadow: var(--focus); }
+.list-view .group { margin: 24px 0 10px; }
 .trip-card {
-  display: block; background: var(--card); border-radius: 18px; margin-bottom: 12px;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, .06);
+  display: block; background: var(--card); border-radius: 20px; margin-bottom: 14px; box-shadow: var(--shadow);
 }
-.trip-card.hero { border-radius: 22px; overflow: hidden; box-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 6px 20px rgba(16, 24, 40, .07); }
-.hero-band {
-  position: relative; height: 128px; padding: 18px 20px; display: flex; flex-direction: column;
-  justify-content: space-between; align-items: flex-start; color: #fff;
-}
-.hero-overseas { background: var(--overseas); }
-.hero-domestic { background: var(--domestic); }
-.hero-art { position: absolute; inset: 0; width: 100%; height: 100%; }
-.hero-vehicle { position: absolute; right: 26px; top: 20px; opacity: .8; transform: rotate(45deg); }
-.hero-domestic .hero-vehicle { transform: none; }
-.hero-badge {
-  position: relative; background: #fff; color: var(--primary-text); font-size: 13px; font-weight: 800;
-  border-radius: 999px; padding: 3px 10px;
-}
-.hero-domestic .hero-badge { color: var(--domestic-text); }
-.hero-when { position: relative; }
-.hero-count { font-size: 40px; font-weight: 800; line-height: 44px; letter-spacing: -0.02em; }
-.hero-sub { font-size: 14px; font-weight: 500; }
-.hero-body { padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 6px; }
-.hero-body .trip-name { font-size: 21px; font-weight: 800; letter-spacing: -0.01em; overflow-wrap: anywhere; }
-.trip-period, .trip-dest { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--label); min-width: 0; }
-.trip-period svg, .trip-dest svg { flex: none; color: var(--muted); }
-.trip-card.row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; }
-.trip-icon { flex: none; width: 48px; height: 48px; border-radius: 14px; display: flex; align-items: center; justify-content: center; }
-.trip-icon-domestic { background: #e3f5ec; color: var(--domestic-text); }
-.trip-icon-overseas { background: var(--primary-soft); color: var(--primary-text); }
-.trip-text { flex: 1; min-width: 0; }
-.trip-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.trip-card.row .trip-name { min-width: 0; font-size: 17px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trip-card.row .trip-period { color: var(--muted); margin-top: 2px; }
-.trip-chip {
-  flex: none; background: #f1f3f6; color: var(--label); font-size: 13px; font-weight: 800;
-  border-radius: 999px; padding: 5px 10px;
-}
-.chip-during { background: var(--primary-soft); color: var(--primary-text); }
-.chip-after { background: none; color: var(--muted); font-weight: 700; padding: 5px 0; }
-.trip-card.past { box-shadow: none; }
-.trip-card.past .trip-icon { background: #eef0f4; color: var(--muted); }
-.trip-card.past .trip-name { color: var(--label); }
-.new-trip { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 56px; box-shadow: 0 6px 16px rgba(59, 91, 253, .3); }
+.trip-card:focus-visible { outline: none; box-shadow: var(--focus); }
+.trip-name { overflow-wrap: anywhere; }
 
-.badge { flex: none; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
-.badge-domestic { background: #e3f5ec; color: var(--domestic-text); }
-.badge-overseas { background: var(--primary-soft); color: var(--primary-text); }
+/* 큰 카드: 모래색 띠(점선 길·물결·양 끝 점), 가운데 흰 동그라미 안 탈것, 왼쪽 위 흰 알약 */
+.trip-card.hero { border-radius: 24px; overflow: hidden; }
+.hero-band { position: relative; height: 120px; background: #EFE5D3; }
+.hero-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hero-vehicle {
+  position: absolute; left: 50%; top: 28px; width: 40px; height: 40px; margin-left: -20px; border-radius: 50%;
+  background: #fff; color: var(--text); box-shadow: 0 2px 8px rgba(60, 40, 20, .14);
+  display: flex; align-items: center; justify-content: center;
+}
+.hero-vehicle[data-vehicle="plane"] svg { transform: rotate(90deg); } /* 길을 따라 오른쪽으로 난다 */
+.hero-badge {
+  position: absolute; left: 14px; top: 14px; height: 28px; padding: 0 10px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 4px; background: #fff; color: var(--text); font-size: 12px; font-weight: 800;
+}
+.hero-body { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 16px 18px 18px; }
+.hero-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.hero-body .trip-name { font-size: 22px; line-height: 28px; font-weight: 800; letter-spacing: -0.01em; }
+.trip-period, .trip-dest { font-size: 14px; line-height: 20px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.trip-dest { display: flex; align-items: center; gap: 4px; }
+.trip-dest svg { flex: none; }
+.hero-when { flex: none; text-align: right; }
+.hero-count { font-size: 32px; line-height: 36px; font-weight: 900; letter-spacing: -0.5px; color: var(--accent); }
+.hero-sub { font-size: 12px; line-height: 16px; color: var(--muted); }
+
+/* 나머지 여행: 표 모양. 떼는 칸(시작 월·일)과 본문 사이에 위아래 반원 홈과 세로 점선 */
+.trip-card.ticket { position: relative; display: flex; align-items: stretch; min-height: 84px; }
+.ticket-stub {
+  flex: none; width: 68px; border-radius: 20px 0 0 20px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.ticket-region-domestic { background: var(--domestic-soft); color: var(--domestic); }
+.ticket-region-overseas { background: var(--overseas-soft); color: var(--overseas); }
+.ticket-month { font-size: 12px; line-height: 16px; font-weight: 700; }
+.ticket-day { font-size: 22px; line-height: 26px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.ticket-notch { position: absolute; left: 62px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg); }
+.ticket-notch.top { top: -7px; }
+.ticket-notch.bottom { bottom: -7px; }
+.ticket-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
+  padding: 12px 18px 12px 14px; border-left: 2px dashed #DCCFBD;
+}
+.ticket-text { flex: 1; min-width: 0; }
+.ticket .trip-name { display: block; font-size: 17px; line-height: 22px; font-weight: 800; }
+.ticket-sub { display: block; font-size: 13px; line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
+.ticket-when { flex: none; font-size: 16px; font-weight: 900; color: var(--text); }
+/* 지난 여행: 모래색 떼는 칸, 흐린 글자 */
+.ticket.past .ticket-stub { background: var(--soft); color: var(--muted); }
+.ticket.past .trip-name, .ticket.past .ticket-when { color: var(--muted); }
+.new-trip {
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 56px; border-radius: 18px;
+  box-shadow: 0 8px 20px rgba(43, 42, 40, .22);
+}
 
 .btn {
   min-height: 52px; padding: 0 18px; border-radius: 16px; border: 0;
   font: inherit; font-size: 17px; font-weight: 800; cursor: pointer; width: 100%;
 }
 .btn-primary { background: var(--primary); color: #fff; }
-.btn-secondary { background: var(--card); color: var(--text); border: 1.5px solid var(--line); }
+.btn-secondary { background: var(--soft); color: var(--text); }
 .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .btn-danger { background: none; color: var(--danger); margin-top: 24px; }
 
@@ -151,23 +172,24 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .field input[type=text], .field input[type=date], .field input[type=time], .field textarea, .field select {
   font: inherit; font-size: 16px; color: var(--text); font-weight: 500; /* 16px보다 작으면 아이폰이 누를 때 확대한다 */
   min-height: 50px; padding: 12px 14px; width: 100%;
-  border: 1.5px solid var(--line); border-radius: 14px; background: var(--card);
+  border: 0; border-radius: 14px; background: var(--field); /* 테두리 없는 모래빛 칸 */
   -webkit-appearance: none; appearance: none;
 }
 .field textarea { min-height: 76px; resize: vertical; font-weight: 400; }
 /* 여행 기간 줄: 입력 칸처럼 보이고, 누르면 달력이 올라온다 */
 .period-row {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 50px;
-  padding: 0 14px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--card);
+  padding: 0 14px; border: 0; border-radius: 14px; background: var(--field);
   font: inherit; font-size: 16px; font-weight: 700; color: var(--text); text-align: left; cursor: pointer;
 }
-.period-row:focus-visible { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59, 91, 253, .16); }
+.period-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--primary); }
 .period-row svg { flex: none; color: var(--muted); }
 .period-value { min-width: 0; overflow-wrap: anywhere; }
 .period-value.placeholder { color: var(--muted); font-weight: 500; }
 .field input:focus, .field textarea:focus, .search-row input:focus {
-  outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59, 91, 253, .16);
+  outline: none; box-shadow: inset 0 0 0 2px var(--primary);
 }
+.field input::placeholder, .field textarea::placeholder { color: var(--muted); opacity: 1; }
 .hint { font-weight: 400; font-size: 13px; color: var(--muted); margin: 6px 0 0; }
 .form-error { color: var(--danger); margin: 0; min-height: 1em; font-weight: 600; }
 
@@ -176,10 +198,10 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .seg input { position: absolute; opacity: 0; pointer-events: none; }
 .seg span {
   display: flex; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 4px; text-align: center;
-  border: 1.5px solid var(--line); border-radius: 12px; background: var(--card);
+  border: 0; border-radius: 12px; background: var(--field);
   color: var(--label); font-size: 14px; font-weight: 700; cursor: pointer;
 }
-.seg input:checked + span { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-text); font-weight: 800; }
+.seg input:checked + span { background: var(--primary); color: #fff; font-weight: 800; }
 .seg input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* ---- 일정 화면 (세로 타임라인) ---- */
@@ -241,9 +263,9 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
   background: var(--notice-bg); border: 1px solid var(--notice-line);
   border-radius: 14px; padding: 2px 6px 2px 14px;
 }
-.notice-icon { flex: none; display: flex; margin-top: 13px; color: #8a6500; }
+.notice-icon { flex: none; display: flex; margin-top: 13px; color: var(--notice-text); }
 .notice-text { flex: 1; margin: 11px 0; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.notice .text-btn { color: var(--primary-text); font-size: 15px; }
+.notice .text-btn { color: var(--notice-text); font-size: 15px; }
 .link-btn {
   background: none; border: 0; color: var(--muted); font: inherit; font-size: 14px;
   min-height: var(--tap); padding: 0 4px; margin-bottom: 4px; cursor: pointer;
@@ -353,8 +375,8 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
 .day-pill.drop-target { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-text); transform: scale(1.08); }
 .toast {
   position: fixed; z-index: 60; left: 50%; bottom: calc(100px + env(safe-area-inset-bottom)); transform: translateX(-50%);
-  max-width: calc(100% - 32px); padding: 12px 18px; border-radius: 999px; background: rgba(25, 31, 40, .92); color: #fff;
-  font-size: 15px; font-weight: 700; box-shadow: 0 6px 20px rgba(16, 24, 40, .25);
+  max-width: calc(100% - 32px); padding: 12px 18px; border-radius: 999px; background: rgba(43, 42, 40, .94); color: #fff;
+  font-size: 15px; font-weight: 700; box-shadow: 0 6px 20px rgba(43, 42, 40, .25);
 }
 .toast:empty { display: none; }
 .tl-item.flash .tl-card { background: var(--primary-soft); box-shadow: 0 0 0 2px #b9c6ff; }

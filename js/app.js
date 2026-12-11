@@ -50,9 +50,6 @@ function catChip(key) {
   return h("span", { class: "cat-chip", style: catVars(key) }, GROUP_LABELS[catKey(key)]);
 }
 
-const regionBadge = (region) =>
-  h("span", { class: `badge badge-${region}` }, region === "domestic" ? "국내" : "해외");
-
 // ---- 라우팅 ----
 function parseRoute() {
   const [path, query = ""] = location.hash.replace(/^#/, "").split("?");
@@ -112,55 +109,63 @@ const tripIcon = (region) => (region === "domestic" ? "car" : "plane");
 /** "12.14(월) – 12.16(수) · 2박 3일" */
 const periodText = (trip, today) => `${formatPeriod(trip.start, trip.end, today)} · ${nightsLabel(trip.start, trip.end)}`;
 
-/** 큰 카드 띠의 장식: 점선 길과 비행기(국내는 자동차) */
-function heroArt(region) {
+/** 큰 카드 모래색 띠의 장식(시안 A): 아래 물결선, 점선 길, 양 끝 점. 띠 가운데 흰 동그라미 안에 탈것을 얹는다 */
+function heroArt() {
   const ns = "http://www.w3.org/2000/svg";
   const el = (tag, attrs) => {
     const node = document.createElementNS(ns, tag);
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
     return node;
   };
-  const art = el("svg", { class: "hero-art", viewBox: "0 0 390 128", preserveAspectRatio: "xMaxYMid slice", "aria-hidden": "true", focusable: "false" });
+  const art = el("svg", { class: "hero-art", viewBox: "0 0 358 120", preserveAspectRatio: "xMidYMid meet", "aria-hidden": "true", focusable: "false" });
   art.append(
+    el("path", { d: "M28 112c22-8 40-8 62 0s40 8 62 0 40-8 62 0 40 8 62 0 40-8 62 0", fill: "none", stroke: "#E2D3BA", "stroke-width": 2 }),
     el("path", {
-      d: "M150 112 C 210 30, 280 22, 334 46", fill: "none", stroke: "#fff", "stroke-opacity": 0.4,
-      "stroke-width": 2.5, "stroke-dasharray": "1 9", "stroke-linecap": "round",
+      d: "M44 92Q179 4 314 92", fill: "none", stroke: "#B9A486", "stroke-width": 3, "stroke-linecap": "round", "stroke-dasharray": "0.5 9",
     }),
-    el("circle", { cx: 150, cy: 112, r: 5, fill: "#fff", "fill-opacity": 0.45 }));
-  const vehicle = icon(tripIcon(region), 30);
-  vehicle.classList.add("hero-vehicle");
-  return [art, vehicle];
+    el("circle", { cx: 44, cy: 92, r: 6, fill: "#fff", stroke: "#B9A486", "stroke-width": 2 }),
+    el("circle", { cx: 314, cy: 92, r: 6, fill: "#2B2A28" }));
+  return art;
 }
 
-/** 다가오는 여행(진행 중 포함) 중 첫째: 띠에 남은 날, 아래에 이름·기간·여행지 */
+/** 다가오는 여행(진행 중 포함) 중 첫째: 모래색 띠, 아래에 이름·기간·여행지, 오른쪽에 남은 날 */
 function heroCard(trip, today) {
   const left = tripCountdown(trip, today);
   const [count, sub] = left.kind === "during" ? ["여행 중", `${left.dayNo}일째`] : [`D-${left.days}`, `떠나기까지 ${left.days}일`];
   const dest = trip.region === "overseas" && trip.dest ? [trip.dest.name, trip.dest.country].filter(Boolean).join(" · ") : "";
+  const domestic = trip.region === "domestic";
   return h("a", { class: "trip-card hero", href: `#/trip/${trip.id}` },
     h("div", { class: `hero-band hero-${trip.region}` },
-      heroArt(trip.region),
-      h("span", { class: "hero-badge" }, trip.region === "domestic" ? "국내" : "해외"),
+      heroArt(),
+      h("span", { class: "hero-vehicle", "data-vehicle": tripIcon(trip.region) }, icon(tripIcon(trip.region), 20)),
+      h("span", { class: "hero-badge" }, icon(domestic ? "pin" : "globe", 14), domestic ? "국내" : "해외")),
+    h("div", { class: "hero-body" },
+      h("div", { class: "hero-info" },
+        h("div", { class: "trip-name" }, trip.name),
+        h("div", { class: "trip-period" }, periodText(trip, today)),
+        dest && h("div", { class: "trip-dest" }, icon("pin", 14), h("span", {}, dest))),
       h("div", { class: "hero-when" },
         h("div", { class: "hero-count" }, count),
-        h("div", { class: "hero-sub" }, sub))),
-    h("div", { class: "hero-body" },
-      h("div", { class: "trip-name" }, trip.name),
-      h("div", { class: "trip-period" }, icon("calendar", 16), h("span", {}, periodText(trip, today))),
-      dest && h("div", { class: "trip-dest" }, icon("pin", 16), h("span", {}, dest))));
+        h("div", { class: "hero-sub" }, sub))));
 }
 
-/** 나머지 여행: 작은 카드, 오른쪽에 D-29 / 여행 중 / 다녀옴 */
+/** 나머지 여행: 표 모양(시안 C). 왼쪽 떼는 칸에 시작 월·일, 홈 두 개와 점선, 오른쪽에 D-29 / 여행 중 / 다녀옴 */
 function tripRow(trip, today) {
   const left = tripCountdown(trip, today);
-  const chip = left.kind === "before" ? `D-${left.days}` : left.kind === "during" ? "여행 중" : "다녀옴";
+  const when = left.kind === "before" ? `D-${left.days}` : left.kind === "during" ? "여행 중" : "다녀옴";
   const past = left.kind === "after";
-  return h("a", { class: `trip-card row${past ? " past" : ""}`, href: `#/trip/${trip.id}` },
-    h("span", { class: `trip-icon trip-icon-${trip.region}` }, icon(tripIcon(trip.region), 24)),
-    h("div", { class: "trip-text" },
-      h("div", { class: "trip-title-line" }, h("span", { class: "trip-name" }, trip.name), !past && regionBadge(trip.region)),
-      h("div", { class: "trip-period" }, h("span", {}, periodText(trip, today)))),
-    h("span", { class: `trip-chip chip-${left.kind}` }, chip));
+  const [, month, day] = trip.start.split("-").map(Number);
+  return h("a", { class: `trip-card ticket${past ? " past" : ""}`, href: `#/trip/${trip.id}` },
+    h("span", { class: `ticket-stub ticket-region-${trip.region}` },
+      h("span", { class: "ticket-month" }, `${month}월`),
+      h("span", { class: "ticket-day" }, String(day))),
+    h("span", { class: "ticket-notch top", "aria-hidden": "true" }),
+    h("span", { class: "ticket-notch bottom", "aria-hidden": "true" }),
+    h("span", { class: "ticket-main" },
+      h("span", { class: "ticket-text" },
+        h("span", { class: "trip-name" }, trip.name),
+        h("span", { class: "ticket-sub" }, `${formatPeriod(trip.start, trip.end, today)} · ${trip.region === "domestic" ? "국내" : "해외"}`)),
+      h("span", { class: "ticket-when" }, when)));
 }
 
 function listView() {
