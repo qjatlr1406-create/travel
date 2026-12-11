@@ -113,3 +113,8 @@ export function nextRange({ start, end }, date) {
   if (!start || end || date < start) return { start: date, end: null };
   return { start, end: date };
 }
+
+/** "Day 2로", "Day 3으로": 숫자를 읽은 끝소리에 맞춘 조사(로/으로). 끝자리 3(삼)·6(육)·0(십)이면 받침이 있어 '으로' */
+export function dayTo(n) {
+  return `Day ${n}${[0, 3, 6].includes(n % 10) ? "으로" : "로"}`;
+}

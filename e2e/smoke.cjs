@@ -282,7 +282,7 @@ async function backupRestore(page, context, tag) {
 // ---- 홈 화면 앱과 오프라인: 앱 파일을 폰에 보관해 두고, 인터넷 없이 열어도 목록과 일정이 보인다 ----
 const NEW_FILES = [
   "js/route.js", "js/config.js", "js/ui.js", "js/mapPanel.js", "js/placeSearch.js", "js/maps/google.js", "js/timeWheel.js",
-  "js/rangeCalendar.js",
+  "js/rangeCalendar.js", "js/dragSort.js",
 ];
 
 async function offlineApp(page, context, tag) {
@@ -674,6 +674,171 @@ async function moveToDay(page, context, tag) {
   });
   assert.ok(inView, "고른 날(Day 9) 칩이 보인다");
   await page.screenshot({ path: path.join(SHOTS, `${tag}-day-chips.png`) });
+}
+
+// ---- 꾹 눌러 끌어 옮기기 (크롬 터치 신호) ----
+// 후쿠오카(지도 판 안에서 스크롤)와 일정 14개짜리 긴 하루(창이 스크롤)
+function dragTrips() {
+  const data = fukuokaTrip();
+  data.trips.push({ ...LONG_DAY.trips[0], dest: null, checklist: [] });
+  return data;
+}
+
+/** 손가락 하나의 터치 신호. p가 없으면 손을 뗀다 */
+const touch = (cdp, type, p) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p ? [{ x: p.x, y: p.y }] : [] });
+
+async function touchSlide(cdp, page, from, to, steps = 12) {
+  for (let i = 1; i <= steps; i++) {
+    await touch(cdp, "touchMove", { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps });
+    await page.waitForTimeout(16);
+  }
+}
+
+/** 꾹 누르고(hold ms) 끌어서, stay ms 머문 뒤 놓는다 */
+async function touchDrag(cdp, page, from, to, { hold = 600, stay = 0 } = {}) {
+  await touch(cdp, "touchStart", from);
+  await page.waitForTimeout(hold);
+  await touchSlide(cdp, page, from, to);
+  if (stay) await page.waitForTimeout(stay);
+  await touch(cdp, "touchEnd");
+}
+
+const middle = async (loc) => {
+  const b = await loc.boundingBox();
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+};
+// 제목이 똑같은 카드('일정 1'이 '일정 10'과 섞이지 않게)
+const exactCard = (page, title) => page.locator(".tl-item", { has: page.locator(".tl-title", { hasText: new RegExp(`^${title}$`) }) });
+
+async function longPressDrag(page, context, tag) {
+  await seed(context, dragTrips());
+  await page.goto(new URL("#/trip/t2", BASE).href);
+  await card(page, "하카타역").waitFor();
+  const cdp = await context.newCDPSession(page);
+  const ghost = page.locator(".drag-ghost");
+  const sheet = page.locator("dialog[open]");
+  assert.deepEqual(await cardTitles(page), ["하카타역", "점심", "캐널시티 하카타", LONG_TITLE]);
+
+  // 짧게 누르면 지금처럼 일정 시트가 열린다
+  await card(page, "점심").locator(".tl-title").tap();
+  await sheet.waitFor();
+  await sheet.getByRole("button", { name: "취소" }).click();
+  await sheet.waitFor({ state: "detached" });
+
+  // 목록을 크게 해서(판 손잡이) 네 카드가 다 보이게 한다
+  await page.locator(".sheet-handle").click();
+  await page.locator(".sheet-high").waitFor();
+  await page.waitForTimeout(400);
+
+  // 0.6초 누르면 들린다(복제본, 원래 자리는 빈칸). 캐널시티 아래로 끌어 놓으면 순서와 번호가 바뀐다
+  const from = await middle(card(page, "하카타역").locator(".tl-title"));
+  const canal = await card(page, "캐널시티 하카타").boundingBox();
+  await touch(cdp, "touchStart", from);
+  await page.waitForTimeout(600);
+  await ghost.waitFor();
+  assert.match(await page.locator("#item-a1").getAttribute("class"), /\bdrag-origin\b/); // 들린 복제본이 아니라 원래 자리
+  await touchSlide(cdp, page, from, { x: from.x, y: canal.y + canal.height - 4 });
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-drag.png`) });
+  await touch(cdp, "touchEnd");
+  await ghost.waitFor({ state: "detached" });
+  const moved = ["점심", "캐널시티 하카타", "하카타역", LONG_TITLE];
+  assert.deepEqual(await cardTitles(page), moved);
+  assert.equal(await card(page, "캐널시티 하카타").locator(".tl-num").innerText(), "1");
+  assert.equal(await card(page, "하카타역").locator(".tl-num").innerText(), "2");
+  assert.equal(await sheet.count(), 0, "끌어 놓은 뒤에는 일정 시트가 열리지 않는다");
+  await page.reload();
+  await card(page, "하카타역").waitFor();
+  assert.deepEqual(await cardTitles(page), moved);
+
+  // 바로 밀면 스크롤일 뿐 들리지 않는다
+  const lunch = await middle(card(page, "점심").locator(".tl-title"));
+  await touch(cdp, "touchStart", lunch);
+  for (let i = 1; i <= 2; i++) await touch(cdp, "touchMove", { x: lunch.x, y: lunch.y - 20 * i });
+  await touch(cdp, "touchEnd");
+  await page.waitForTimeout(600);
+  assert.equal(await ghost.count(), 0, "바로 밀었는데 들림");
+  assert.deepEqual(await cardTitles(page), moved);
+
+  // 완료 동그라미를 꾹 눌러도 들리지 않는다. 끌기 뒤에도 완료는 그대로 눌린다
+  const check = page.locator("#item-a2 .check-hit");
+  await touch(cdp, "touchStart", await middle(check));
+  await page.waitForTimeout(600);
+  assert.equal(await ghost.count(), 0, "완료 동그라미에서 들림");
+  await touch(cdp, "touchEnd");
+  await page.waitForTimeout(300);
+  assert.deepEqual(await cardTitles(page), moved);
+  const was = await page.locator("#item-a2 .item-check").isChecked();
+  await check.tap();
+  await page.waitForFunction((w) => document.querySelector("#item-a2 .item-check")?.checked === !w, was);
+
+  // Day 2 버튼 위에 놓으면 그날 맨 끝으로 옮기고 알려 준다. 화면은 그대로 Day 1
+  const hash = new URL(page.url()).hash;
+  const day2 = page.locator(".day-pill", { hasText: "Day 2" });
+  const lunchNow = await middle(card(page, "점심").locator(".tl-title"));
+  await touch(cdp, "touchStart", lunchNow);
+  await page.waitForTimeout(600);
+  await ghost.waitFor();
+  await touchSlide(cdp, page, lunchNow, await middle(day2));
+  assert.match(await day2.getAttribute("class"), /\bdrop-target\b/);
+  await touch(cdp, "touchEnd");
+  await ghost.waitFor({ state: "detached" });
+  await page.locator(".toast[role=status]", { hasText: "Day 2로 옮겼어요" }).waitFor();
+  assert.equal(new URL(page.url()).hash, hash);
+  assert.deepEqual(await cardTitles(page), ["캐널시티 하카타", "하카타역", LONG_TITLE]);
+  await day2.click();
+  await card(page, "점심").waitFor();
+  assert.deepEqual(await cardTitles(page), ["점심"]);
+
+  // 편집 모드에서는 꾹 눌러도 들리지 않는다(↑↓만)
+  await page.locator(".day-pill", { hasText: "Day 1" }).click();
+  await card(page, "하카타역").waitFor();
+  await page.getByRole("button", { name: "편집", exact: true }).click();
+  await touch(cdp, "touchStart", await middle(card(page, "하카타역").locator(".tl-title")));
+  await page.waitForTimeout(600);
+  assert.equal(await ghost.count(), 0, "편집 모드에서 들림");
+  await touch(cdp, "touchEnd");
+  // 편집 모드에서 꾹 눌렀다 떼면 길게 누른 '누르기'라 일정 시트가 열리기도 한다(아이폰): 열렸으면 닫는다
+  await page.waitForTimeout(300);
+  if (await sheet.count()) {
+    await sheet.getByRole("button", { name: "취소" }).click();
+    await sheet.waitFor({ state: "detached" });
+  }
+  await page.getByRole("button", { name: "완료", exact: true }).click();
+
+  // 긴 하루(창이 스크롤): 화면 아래 끝에 머물면 저절로 내려가고, 놓으면 일정 1이 아래로 옮겨진다
+  await page.goto(new URL("#/trip/t1", BASE).href);
+  await exactCard(page, "일정 1").waitFor();
+  const first = await middle(exactCard(page, "일정 1").locator(".tl-title"));
+  await touchDrag(cdp, page, first, { x: first.x, y: page.viewportSize().height - 8 }, { stay: 1500 });
+  await ghost.waitFor({ state: "detached" });
+  const titles = await cardTitles(page);
+  assert.ok(titles.indexOf("일정 1") > 0, `일정 1이 그대로 맨 위: ${titles}`);
+  assert.ok(await page.evaluate(() => window.scrollY) > 0, "끝에 머물렀는데 저절로 내려가지 않음");
+
+  // 노트북: 마우스로 꾹 누른 채 끌어도 옮겨진다
+  const desk = await context.browser().newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
+  try {
+    await seed(desk, dragTrips());
+    const dp = await desk.newPage();
+    const deskErrors = [];
+    dp.on("pageerror", (e) => deskErrors.push(e.message));
+    await dp.goto(new URL("#/trip/t1", BASE).href);
+    await exactCard(dp, "일정 3").waitFor();
+    const m3 = await middle(exactCard(dp, "일정 3").locator(".tl-title"));
+    const m1 = await middle(exactCard(dp, "일정 1").locator(".tl-title"));
+    await dp.mouse.move(m3.x, m3.y);
+    await dp.mouse.down();
+    await dp.waitForTimeout(600);
+    await dp.locator(".drag-ghost").waitFor();
+    for (let i = 1; i <= 10; i++) await dp.mouse.move(m3.x, m3.y + ((m1.y - 20 - m3.y) * i) / 10);
+    await dp.mouse.up();
+    await dp.locator(".drag-ghost").waitFor({ state: "detached" });
+    assert.deepEqual((await cardTitles(dp)).slice(0, 3), ["일정 3", "일정 1", "일정 2"]);
+    assert.equal(await dp.locator("dialog[open]").count(), 0, "마우스로 놓은 뒤 일정 시트가 열림");
+    assert.deepEqual(deskErrors, []);
+  } finally {
+    await desk.close();
+  }
 }
 
 // ---- 지도 판 (가짜 지도) ----
@@ -1283,6 +1448,7 @@ const SCENARIOS = [
   ["여행 기간", tripPeriod],
   ["해외 여행 일정", overseasTimeline, { fakeMaps: true }],
   ["다른 날로 옮기기", moveToDay, { fakeMaps: true }],
+  ["꾹 눌러 옮기기", longPressDrag, { fakeMaps: true }],
   ["지도", mapPanel, { fakeMaps: true }],
   ["지도가 없을 때", mapFallbacks, { fakeMaps: true }],
   ["장소 검색", placeSearchFlow, { fakeMaps: true }],
@@ -1309,7 +1475,7 @@ async function scenario(browser, deviceName, tag, name, fn, { fakeMaps = false }
     return true;
   } catch (e) {
     const where = e.stack?.split("\n").find((l) => l.includes("smoke.cjs:"))?.match(/smoke\.cjs:(\d+)/)?.[1];
-    console.log(`FAIL ${deviceName} · ${name}${where ? ` (smoke.cjs:${where})` : ""}: ${e.message.split("\n").slice(0, 6).join(" | ")}`);
+    console.log(`FAIL ${deviceName} · ${name}${where ? ` (smoke.cjs:${where})` : ""}: ${e.message.split("\n").slice(0, Number(process.env.LINES ?? 6)).join(" | ")}`);
     return false;
   } finally {
     await context.close();

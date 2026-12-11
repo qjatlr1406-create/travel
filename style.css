@@ -317,6 +317,29 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
 
 .tl-num:disabled { cursor: default; }
 /* 지도 핀을 누르거나 다른 날로 옮기면 그 일정을 잠깐 강조 */
+/* ---- 꾹 눌러 끌어 옮기기 ---- */
+/* 꾹 누를 때 아이폰의 글자 고르기·메뉴가 뜨지 않게 */
+.tl-item { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.drag-ghost {
+  position: fixed; z-index: 50; margin: 0; list-style: none; pointer-events: none;
+  transform: scale(1.03); transform-origin: 50% 30%;
+}
+.drag-ghost::before { display: none; }
+.drag-ghost .tl-card { background: var(--card); box-shadow: 0 12px 28px rgba(16, 24, 40, .22); }
+.drag-active .tl-gap { display: none; }
+/* 원래 자리(놓을 자리)는 점선 빈칸 */
+.tl-item.drag-origin > * { visibility: hidden; }
+.tl-item.drag-origin::after {
+  content: ""; position: absolute; left: 50px; right: 0; top: 0; bottom: 10px;
+  border: 2px dashed #c5cbd3; border-radius: 16px;
+}
+.day-pill.drop-target { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-text); transform: scale(1.08); }
+.toast {
+  position: fixed; z-index: 60; left: 50%; bottom: calc(100px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  max-width: calc(100% - 32px); padding: 12px 18px; border-radius: 999px; background: rgba(25, 31, 40, .92); color: #fff;
+  font-size: 15px; font-weight: 700; box-shadow: 0 6px 20px rgba(16, 24, 40, .25);
+}
+.toast:empty { display: none; }
 .tl-item.flash .tl-card { background: var(--primary-soft); box-shadow: 0 0 0 2px #b9c6ff; }
 
 /* 지도를 띄울 수 없을 때 한 줄 안내 */

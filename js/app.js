@@ -1,11 +1,11 @@
 // 화면 그리기와 이벤트. 데이터 계산은 store.js, 저장은 storage.js가 맡는다.
 import {
-  todayStr, formatDayLabel, formatDayDot, formatPeriod, nightsLabel, tripCountdown, formatLongDay,
+  todayStr, formatDayLabel, formatDayDot, formatPeriod, nightsLabel, tripCountdown, formatLongDay, dayTo,
 } from "./dates.js";
 import {
   getTrip, validateTrip, createTrip, updateTrip, daysLostByPeriodChange, deleteTrip,
   setLastTrip, sortTrips, defaultDay, STATUS_LABELS,
-  addItem, updateItem, deleteItem, moveItem, moveItemToDay, toggleDone, setNotice, mapUrl, mapLabel,
+  addItem, updateItem, deleteItem, moveItem, moveItemToDay, reorderItem, toggleDone, setNotice, mapUrl, mapLabel,
   exportJson, importJson, backupFileName, stalePins, setPin, setDest,
 } from "./store.js";
 import { load, save, openStorage } from "./storage.js";
@@ -13,12 +13,13 @@ import {
   numberPins, distanceMeters, formatDistance, googlePlaceUrl, googleDirectionsUrl, GROUP_COLORS,
   pinFromPlace, destFromPlace, searchBias, dayMapView,
 } from "./route.js";
-import { h, icon, openSheet } from "./ui.js";
+import { h, icon, openSheet, toast } from "./ui.js";
 import { mapsStatus, ensureMaps, retryMaps, onMapsChange, mainMap } from "./mapPanel.js";
 import { placeDetails } from "./maps/google.js";
 import { placeSearch, miniMapBox, metaOf } from "./placeSearch.js";
 import { pickTime } from "./timeWheel.js";
 import { pickRange } from "./rangeCalendar.js";
+import { enableDragSort } from "./dragSort.js";
 
 const app = document.getElementById("app");
 
@@ -382,7 +383,7 @@ function timelineItem(trip, date, item, { n, index, count, mapReady }) {
         onChange: () => commit(toggleDone(state, trip.id, date, item.id)),
       })),
     ];
-  return h("li", { class: `tl-item${item.done ? " done" : ""}`, id: `item-${item.id}` },
+  return h("li", { class: `tl-item${item.done ? " done" : ""}`, id: `item-${item.id}`, "data-item": item.id },
     marker,
     h("div", { class: "tl-card" },
       h("div", { class: "tl-body", onClick: () => itemSheet(trip, date, item) },
@@ -605,7 +606,7 @@ function tripView(trip, route) {
   const dayBar = h("div", { class: "day-bar" },
     h("nav", { class: "day-pills", "aria-label": "날짜" },
       dates.map((d, i) => h("a", {
-        class: "day-pill", href: `#/trip/${trip.id}?day=${d}`, "aria-current": d === date ? "page" : null,
+        class: "day-pill", href: `#/trip/${trip.id}?day=${d}`, "aria-current": d === date ? "page" : null, "data-date": d,
       }, `Day ${i + 1}`))),
     (items.length > 0 || editMode) && h("button", {
       class: `edit-toggle${editMode ? " on" : ""}`, type: "button",
@@ -640,6 +641,17 @@ function tripView(trip, route) {
   const list = items.length
     ? timeline(trip, date, items, mapReady)
     : h("p", { class: "empty" }, "이 날 일정이 아직 없어요.");
+  // 꾹 눌러 끌어 옮기기(편집 모드에서는 ↑↓만 쓴다)
+  const draggable = (scroller) => items.length > 0 && !editMode && enableDragSort(list, {
+    scroller,
+    currentDate: date,
+    onReorder: (itemId, toIndex) => commit(reorderItem(state, trip.id, date, itemId, toIndex)),
+    onMoveDay: (itemId, toDate) => {
+      commit(moveItemToDay(state, trip.id, date, itemId, toDate));
+      toast(`${dayTo(dates.indexOf(toDate) + 1)} 옮겼어요`);
+    },
+    onCancel: () => render(),
+  });
   const fab = h("button", {
     class: "fab", type: "button", "aria-label": "일정 추가", onClick: () => itemSheet(trip, date, null),
   }, icon("plus", 26));
@@ -647,12 +659,14 @@ function tripView(trip, route) {
   if (mode !== "map") {
     // 지도를 띄울 수 없으면 한 줄 안내로 접고, 목록은 보통 페이지처럼 쓴다
     if (mode === "offline") afterRender.push(() => ensureMaps()); // 인터넷이 돌아오면 다시 불러 보도록
+    draggable(null);
     return h("section", { class: "view trip-view" },
       header, mode !== "none" && mapMessage(trip, mode), dayBar, heading, notice, list, fab);
   }
 
-  const sheet = h("div", { class: `sheet sheet-${sheetSize}` },
-    dayBar, h("div", { class: "sheet-scroll" }, heading, notice, list));
+  const sheetScroll = h("div", { class: "sheet-scroll" }, heading, notice, list);
+  draggable(sheetScroll);
+  const sheet = h("div", { class: `sheet sheet-${sheetSize}` }, dayBar, sheetScroll);
   sheet.prepend(sheetHandle(sheet));
   afterRender.push(() => {
     if (!mapReady) {

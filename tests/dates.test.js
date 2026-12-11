@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   todayStr, tripDates, formatDayLabel, formatRange, formatRangeDot, formatDayDot,
-  formatShortDay, formatPeriod, nightsLabel, tripCountdown, formatLongDay, monthCells, nextRange,
+  formatShortDay, formatPeriod, nightsLabel, tripCountdown, formatLongDay, monthCells, nextRange, dayTo,
 } from "../js/dates.js";
 
 test("todayStr uses local (Seoul) date, not UTC, early in the morning", () => {
@@ -131,4 +131,15 @@ test("nextRange: same date twice is a one-day trip", () => {
 
 test("nextRange: tapping after a full range starts over", () => {
   assert.deepEqual(nextRange({ start: "2026-12-14", end: "2026-12-16" }, "2026-12-20"), { start: "2026-12-20", end: null });
+});
+
+test("dayTo adds 로 after a vowel or ㄹ and 으로 after other final consonants", () => {
+  assert.equal(dayTo(1), "Day 1로"); // 일
+  assert.equal(dayTo(2), "Day 2로"); // 이
+  assert.equal(dayTo(3), "Day 3으로"); // 삼
+  assert.equal(dayTo(6), "Day 6으로"); // 육
+  assert.equal(dayTo(7), "Day 7로"); // 칠
+  assert.equal(dayTo(10), "Day 10으로"); // 십
+  assert.equal(dayTo(11), "Day 11로"); // 십일
+  assert.equal(dayTo(13), "Day 13으로"); // 십삼
 });

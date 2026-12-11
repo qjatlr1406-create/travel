@@ -60,6 +60,17 @@ export function icon(name, size = 20) {
  * 아래에서 올라오는 입력 시트: 손잡이 막대, 가운데 제목, 내용, 아래에 붙은 버튼 줄.
  * action(예: 일정 [삭제])은 제목 오른쪽 위에 보이지만, 시트를 열 때 먼저 눌리지 않게 순서는 내용 뒤에 둔다.
  */
+/** 화면 아래에 잠깐(2초) 뜨는 알림. 화면을 다시 그려도 남도록 #app 밖(body)에 붙인다 */
+export function toast(text) {
+  document.querySelector(".toast")?.remove();
+  const el = h("div", { class: "toast", role: "status" });
+  document.body.append(el);
+  requestAnimationFrame(() => {
+    el.textContent = text; // 붙인 뒤에 글자를 넣어야 화면 읽기 프로그램이 읽는다
+  });
+  setTimeout(() => el.remove(), 2000);
+}
+
 export function openSheet(title, body, buttons, { action = null, className = "" } = {}) {
   const dialog = h("dialog", { class: className ? `input-sheet ${className}` : "input-sheet" },
     h("form", { method: "dialog", class: "form sheet-form", novalidate: true },
