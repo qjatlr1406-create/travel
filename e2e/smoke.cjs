@@ -61,11 +61,32 @@ async function listAndTripForm(page, tag) {
 const cardTitles = (page) => page.locator(".tl-item .tl-title").allInnerTexts();
 const card = (page, title) => page.locator(".tl-item", { has: page.locator(".tl-title", { hasText: title }) });
 
+// 시간 바퀴: 키보드 ↓로 값을 맞춘다(끝이 이어지므로 아래로만 가도 닿는다)
+async function setWheel(wheel, value) {
+  await wheel.focus();
+  const count = Number(await wheel.getAttribute("aria-valuemax")) + 1;
+  const now = Number(await wheel.getAttribute("aria-valuenow"));
+  for (let i = 0; i < (value - now + count) % count; i++) await wheel.press("ArrowDown");
+  assert.equal(Number(await wheel.getAttribute("aria-valuenow")), value);
+}
+
+/** 일정 시트의 시간 줄을 눌러 바퀴로 "HH:MM"을 고르고 [완료] */
+async function pickTime(page, time) {
+  await page.locator("dialog[open] #item-time-btn").click();
+  const sheet = page.locator("dialog.time-sheet[open]");
+  await sheet.waitFor();
+  const [hh, mm] = time.split(":").map(Number);
+  await setWheel(sheet.getByRole("spinbutton", { name: "시" }), hh);
+  await setWheel(sheet.getByRole("spinbutton", { name: "분" }), mm);
+  await sheet.getByRole("button", { name: "완료" }).click();
+  await sheet.waitFor({ state: "detached" });
+}
+
 async function addItem(page, { time, title, status, place, memo }, shot) {
   await page.getByRole("button", { name: "일정 추가", exact: true }).click();
   const sheet = page.locator("dialog[open]");
   await sheet.waitFor();
-  if (time) await sheet.locator("#item-time").fill(time);
+  if (time) await pickTime(page, time);
   await sheet.locator("#item-title").fill(title);
   if (status) await sheet.locator(".seg", { hasText: status }).click();
   if (place) await sheet.locator("#item-place").fill(place);
@@ -218,7 +239,9 @@ async function backupRestore(page, context, tag) {
 }
 
 // ---- 홈 화면 앱과 오프라인: 앱 파일을 폰에 보관해 두고, 인터넷 없이 열어도 목록과 일정이 보인다 ----
-const NEW_FILES = ["js/route.js", "js/config.js", "js/ui.js", "js/mapPanel.js", "js/placeSearch.js", "js/maps/google.js"];
+const NEW_FILES = [
+  "js/route.js", "js/config.js", "js/ui.js", "js/mapPanel.js", "js/placeSearch.js", "js/maps/google.js", "js/timeWheel.js",
+];
 
 async function offlineApp(page, context, tag) {
   await context.route("https://maps.googleapis.com/**", (route) => route.abort()); // 진짜 구글에는 접속하지 않는다
@@ -283,7 +306,7 @@ async function assertTapTargets(page, selector = TAP_TARGETS) {
 }
 
 // 아이폰은 글자가 16px보다 작은 입력 칸을 누르면 화면을 확대한다
-const TEXT_INPUTS = (scope) => `${scope} input:not([type=radio]):not([type=checkbox]), ${scope} textarea`;
+const TEXT_INPUTS = (scope) => `${scope} input:not([type=radio]):not([type=checkbox]):not([type=hidden]), ${scope} textarea`;
 async function assertInputFont(page, selector) {
   const small = await page.$$eval(selector, (els) => els
     .map((el) => ({ what: el.id || el.type, size: parseFloat(getComputedStyle(el).fontSize) }))
@@ -721,7 +744,7 @@ async function placeSearchFlow(page, context, tag) {
 
   // 취소하면 아무것도 바뀌지 않는다
   await hakata.locator(".tl-title").click();
-  await sheet.getByRole("button", { name: "지우기" }).click();
+  await sheet.getByRole("button", { name: "장소 빼기" }).click();
   await sheet.getByRole("button", { name: "취소" }).click();
   assert.equal(await hakata.locator(".tl-num").count(), 1);
 
@@ -754,9 +777,9 @@ async function placeSearchFlow(page, context, tag) {
   await shopping.waitFor();
   assert.equal(await shopping.locator(".tl-meta").innerText(), "라멘 전문점 · 하카타구");
 
-  // [지우기] 뒤 저장하면 점이 되고 [지도]가 없다
+  // [장소 빼기] 뒤 저장하면 점이 되고 [지도]가 없다
   await shopping.locator(".tl-title").click();
-  await sheet.getByRole("button", { name: "지우기" }).click();
+  await sheet.getByRole("button", { name: "장소 빼기" }).click();
   await sheet.getByRole("button", { name: "저장" }).click();
   await shopping.locator(".tl-dot").waitFor();
   assert.equal(await shopping.locator(".map-btn").count(), 0);
@@ -906,6 +929,124 @@ async function tripList(page, context, tag) {
   assert.equal(await hero.locator(".hero-sub").innerText(), "2일째");
 }
 
+// ---- 시간 바퀴 ----
+const TIME_TRIP = {
+  version: 2,
+  lastTripId: null,
+  trips: [{
+    id: "tw", name: "시간 시험", start: "2027-03-01", end: "2027-03-01", region: "domestic", dest: null, checklist: [],
+    days: { "2027-03-01": { notice: "", items: [] } },
+  }],
+};
+
+const wheelIs = (page, label, value) => page.waitForFunction(([l, v]) =>
+  document.querySelector(`dialog.time-sheet [aria-label="${l}"]`)?.getAttribute("aria-valuenow") === v, [label, value]);
+
+async function timeWheel(page, context, tag) {
+  await seed(context, TIME_TRIP);
+  await page.goto(new URL("#/trip/tw", BASE).href);
+  await seen(page, "이 날 일정이 아직 없어요");
+  const timeSheet = page.locator("dialog.time-sheet[open]");
+  const timeBtn = page.locator("dialog[open] #item-time-btn");
+  const timeValue = page.locator("dialog[open] .when-value");
+  const hour = timeSheet.getByRole("spinbutton", { name: "시" });
+  const minute = timeSheet.getByRole("spinbutton", { name: "분" });
+  const addButton = page.getByRole("button", { name: "일정 추가", exact: true });
+
+  // 일정 시트 순서: 장소 → 제목 → 날짜·시간 → 상태 → 메모
+  await addButton.click();
+  await timeBtn.waitFor();
+  const tops = await page.evaluate(() => ["#item-place", "#item-title", "#item-time-btn", ".segmented.four", "#item-memo"]
+    .map((sel) => document.querySelector(`dialog[open] ${sel}`).getBoundingClientRect().top));
+  assert.deepEqual([...tops].sort((a, b) => a - b), tops, `일정 시트 순서가 다름: ${tops}`);
+
+  // 새 일정은 시간 '없음', 바퀴는 00:00에서 시작한다
+  assert.equal(await timeValue.innerText(), "없음");
+  await timeBtn.click();
+  await timeSheet.waitFor();
+  assert.equal(await hour.getAttribute("aria-valuenow"), "0");
+  assert.equal(await minute.getAttribute("aria-valuenow"), "0");
+  await assertTapTargets(page, "dialog.time-sheet .sheet-action, dialog.time-sheet .sheet-buttons button");
+  const overflow = await timeSheet.evaluate((el) => el.scrollWidth - el.clientWidth);
+  assert.ok(overflow <= 0, `시간 판이 가로로 ${overflow}px 넘침`);
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-time.png`) });
+
+  // ↑는 위 숫자: 00 → 23, ↓로 다시 00
+  await hour.focus();
+  await hour.press("ArrowUp");
+  assert.equal(await hour.getAttribute("aria-valuenow"), "23");
+  assert.equal(await hour.getAttribute("aria-valuetext"), "23시");
+  await hour.press("ArrowDown");
+  assert.equal(await hour.getAttribute("aria-valuenow"), "0");
+
+  // 보이는 숫자를 누르면 가운데로 온다(분 바퀴의 바로 아래 숫자 01)
+  await minute.locator(".wheel-row.d1").last().click();
+  await wheelIs(page, "분", "1");
+
+  // 14:30 → [완료] → 시트의 시간 줄 → [저장] → 카드
+  await setWheel(hour, 14);
+  await setWheel(minute, 30);
+  await timeSheet.getByRole("button", { name: "완료" }).click();
+  await timeSheet.waitFor({ state: "detached" });
+  assert.equal(await timeValue.innerText(), "14:30");
+  await page.locator("dialog[open] #item-title").fill("바퀴 시험");
+  await page.locator("dialog[open]").getByRole("button", { name: "저장" }).click();
+  await card(page, "바퀴 시험").waitFor();
+  assert.equal(await card(page, "바퀴 시험").locator(".tl-time").innerText(), "14:30");
+
+  // 다시 열면 14:30에서 시작하고, [지우기]로 시간이 없어진다
+  await card(page, "바퀴 시험").locator(".tl-title").click();
+  await timeBtn.click();
+  await timeSheet.waitFor();
+  assert.equal(await hour.getAttribute("aria-valuenow"), "14");
+  assert.equal(await minute.getAttribute("aria-valuenow"), "30");
+  await timeSheet.getByRole("button", { name: "지우기" }).click();
+  await timeSheet.waitFor({ state: "detached" });
+  assert.equal(await timeValue.innerText(), "없음");
+  await page.locator("dialog[open]").getByRole("button", { name: "저장" }).click();
+  await page.locator("dialog[open]").waitFor({ state: "detached" });
+  assert.equal(await card(page, "바퀴 시험").locator(".tl-time").count(), 0);
+
+  // 줄 사이에 멈춘 채(아직 굴러가는 중) [완료]를 누르면 띠에 가까운 숫자
+  await addButton.click();
+  for (const [rows, want] of [[14.4, "14:00"], [14.6, "15:00"]]) {
+    await timeBtn.click();
+    await timeSheet.waitFor();
+    await hour.evaluate((el, top) => {
+      el.style.scrollSnapType = "none";
+      el.scrollTop = top;
+    }, (24 + rows) * 48);
+    await timeSheet.getByRole("button", { name: "완료" }).click();
+    await timeSheet.waitFor({ state: "detached" });
+    assert.equal(await timeValue.innerText(), want);
+  }
+
+  // Esc로 닫으면 [취소]와 같다: 일정 시트와 적던 제목은 그대로
+  await page.locator("dialog[open] #item-title").fill("메모 지키기");
+  await timeBtn.click();
+  await timeSheet.waitFor();
+  await hour.focus();
+  for (let i = 0; i < 3; i++) await hour.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await timeSheet.waitFor({ state: "detached" });
+  assert.equal(await timeValue.innerText(), "15:00");
+  assert.equal(await page.locator("dialog[open] #item-title").inputValue(), "메모 지키기");
+
+  // 마우스 휠로도 움직인다(노트북)
+  await timeBtn.click();
+  await timeSheet.waitFor();
+  const before = await minute.getAttribute("aria-valuenow");
+  await minute.hover();
+  await page.mouse.wheel(0, 96);
+  await page.waitForFunction((b) =>
+    document.querySelector('dialog.time-sheet [aria-label="분"]').getAttribute("aria-valuenow") !== b, before);
+  await timeSheet.getByRole("button", { name: "취소" }).click();
+  await timeSheet.waitFor({ state: "detached" });
+  await page.locator("dialog[open]").getByRole("button", { name: "저장" }).click();
+  await card(page, "메모 지키기").waitFor();
+  assert.equal(await card(page, "메모 지키기").locator(".tl-time").innerText(), "15:00");
+}
+
 async function mainFlow(page, context, tag) {
   await listAndTripForm(page, tag);
   await schedule(page, tag);
@@ -915,6 +1056,7 @@ async function mainFlow(page, context, tag) {
 const SCENARIOS = [
   ["기본 흐름", mainFlow],
   ["여행 목록", tripList],
+  ["시간 바퀴", timeWheel],
   ["해외 여행 일정", overseasTimeline, { fakeMaps: true }],
   ["지도", mapPanel, { fakeMaps: true }],
   ["지도가 없을 때", mapFallbacks, { fakeMaps: true }],

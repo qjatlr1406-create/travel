@@ -432,14 +432,68 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
 .result-meta { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .result-address { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .place-credit { margin: 0; font-size: 12px; color: var(--muted); text-align: right; }
-.pinned-place, .typed-place {
-  display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px;
-  border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text);
+/* 고정한 장소: 연파랑 카드, 분류 색 동그라미, 아래에 [바꾸기] [장소 빼기] */
+.pinned-place {
+  display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 12px 14px;
+  border: 1px solid #dbe3ff; border-radius: 16px; background: #f1f4ff; color: var(--text);
 }
-.pinned-icon { flex: none; display: flex; color: var(--primary-text); }
+.pinned-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.pinned-icon {
+  flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--primary); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+}
 .pinned-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.pinned-name { font-weight: 700; }
+.pinned-name { font-size: 16px; font-weight: 700; }
 .pinned-meta { font-size: 13px; color: var(--muted); }
+.pinned-actions { display: flex; gap: 8px; }
+.pinned-btn {
+  flex: 1; min-height: var(--tap); border: 1px solid var(--line); border-radius: 12px; background: var(--card);
+  color: var(--label); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
+}
+.pinned-btn.primary { color: var(--primary-text); }
+.typed-place {
+  display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 14px;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--text);
+}
+.typed-place .text-btn { color: var(--primary-text); }
+
+/* ---- 일정 시트의 날짜·시간 상자 ---- */
+.when-box { border: 1.5px solid #e5e8ee; border-radius: 16px; overflow: hidden; }
+.when-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 56px;
+  padding: 0 12px 0 14px; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer;
+}
+.when-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 16px; }
+.when-label { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
+.when-label svg, .when-right svg { flex: none; color: var(--muted); }
+.when-right { display: flex; align-items: center; gap: 4px; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.when-value.empty { color: var(--muted); font-size: 16px; font-weight: 600; }
+
+/* ---- 시간 바퀴 ---- */
+.time-sheet .sheet-body { padding-top: 14px; padding-bottom: 24px; }
+.wheels { position: relative; height: 240px; margin: 0 8px; display: flex; justify-content: space-between; }
+.wheel-band {
+  position: absolute; left: 0; right: 0; top: 96px; height: 48px; border-radius: 14px; background: #f2f4f7; pointer-events: none;
+}
+.wheel-colon {
+  position: absolute; left: 50%; top: 96px; height: 48px; transform: translateX(-50%); padding-bottom: 3px;
+  display: flex; align-items: center; font-size: 24px; font-weight: 800; pointer-events: none;
+}
+.wheel {
+  position: relative; width: 45%; height: 240px; padding: 96px 0; overflow-y: scroll; overscroll-behavior: contain;
+  scroll-snap-type: y mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; border-radius: 14px; outline: none;
+}
+.wheel::-webkit-scrollbar { display: none; }
+.wheel:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
+/* 가운데 줄은 크고 진하게, 멀어질수록 작고 흐리게(바로 옆 숫자는 대비 5:1) */
+.wheel-row {
+  height: 48px; display: flex; align-items: center; justify-content: center; scroll-snap-align: center;
+  font-size: 20px; font-weight: 500; color: #c5cbd3; font-variant-numeric: tabular-nums; cursor: pointer;
+  -webkit-user-select: none; user-select: none;
+}
+.wheel-row.d0 { font-size: 27px; font-weight: 800; color: var(--text); }
+.wheel-row.d1 { font-size: 22px; color: var(--muted); }
+.wheel-row.d2 { color: #8b95a1; }
 
 /* ---- 백업 ---- */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

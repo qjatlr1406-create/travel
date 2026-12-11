@@ -17,6 +17,7 @@ import { h, icon, openSheet } from "./ui.js";
 import { mapsStatus, ensureMaps, retryMaps, onMapsChange, mainMap } from "./mapPanel.js";
 import { placeDetails } from "./maps/google.js";
 import { placeSearch, miniMapBox, metaOf } from "./placeSearch.js";
+import { pickTime } from "./timeWheel.js";
 
 const app = document.getElementById("app");
 
@@ -187,11 +188,13 @@ function destEditor(dest) {
     const canSearch = !searchBlocked();
     if (current && !searching) {
       body.replaceChildren(h("div", { class: "pinned-place" },
-        h("span", { class: "pinned-icon" }, icon("pin", 18)),
-        h("div", { class: "pinned-text" },
-          h("div", { class: "pinned-name" }, [current.name, current.country].filter(Boolean).join(" · "))),
-        canSearch && h("button", { class: "text-btn", type: "button", onClick: () => show(true) }, "바꾸기"),
-        h("button", { class: "text-btn", type: "button", onClick: () => set(null) }, "지우기")));
+        h("div", { class: "pinned-top" },
+          h("span", { class: "pinned-icon" }, icon("pin", 20)),
+          h("div", { class: "pinned-text" },
+            h("div", { class: "pinned-name" }, [current.name, current.country].filter(Boolean).join(" · ")))),
+        h("div", { class: "pinned-actions" },
+          canSearch && h("button", { class: "pinned-btn primary", type: "button", onClick: () => show(true) }, "바꾸기"),
+          h("button", { class: "pinned-btn", type: "button", onClick: () => set(null) }, "지우기"))));
     } else if (!canSearch) {
       body.replaceChildren(h("p", { class: "hint" }, "인터넷이 연결되면 여행지를 고를 수 있어요."));
     } else {
@@ -679,18 +682,21 @@ function placeEditor(trip, date, item, titleInput) {
     if (next === "pinned") {
       el.replaceChildren(
         h("div", { class: "pinned-place" },
-          h("span", { class: "pinned-icon" }, icon("pin", 18)),
-          h("div", { class: "pinned-text" },
-            h("div", { class: "pinned-name" }, pin.name),
-            metaOf(pin) && h("div", { class: "pinned-meta" }, metaOf(pin))),
-          canSearch && h("button", { class: "text-btn", type: "button", onClick: () => show("search") }, "바꾸기"),
-          h("button", { class: "text-btn", type: "button", onClick: clear }, "지우기")),
+          h("div", { class: "pinned-top" },
+            h("span", { class: "pinned-icon", style: `background: ${GROUP_COLORS[pin.group] ?? GROUP_COLORS.etc}` }, icon("pin", 20)),
+            h("div", { class: "pinned-text" },
+              h("div", { class: "pinned-name" }, pin.name),
+              metaOf(pin) && h("div", { class: "pinned-meta" }, metaOf(pin)))),
+          // 일정 [삭제]와 헷갈리지 않게 '장소 빼기'
+          h("div", { class: "pinned-actions" },
+            canSearch && h("button", { class: "pinned-btn primary", type: "button", onClick: () => show("search") }, "바꾸기"),
+            h("button", { class: "pinned-btn", type: "button", onClick: clear }, "장소 빼기"))),
         canSearch && miniMapBox([{ id: pin.placeId, n: 1, lat: pin.lat, lng: pin.lng, group: pin.group }]));
     } else if (next === "typed") {
       el.replaceChildren(h("div", { class: "typed-place" },
         h("div", { class: "pinned-text" }, `장소: ${typed}`),
         h("button", { class: "text-btn", type: "button", onClick: () => show("search", typed) }, "위치 고정"),
-        h("button", { class: "text-btn", type: "button", onClick: clear }, "지우기")));
+        h("button", { class: "text-btn", type: "button", onClick: clear }, "장소 빼기")));
     } else if (next === "field") {
       el.replaceChildren(placeTextField(trip, typed));
     } else {
@@ -731,13 +737,29 @@ function itemSheet(trip, date, item) {
   // 해외 여행은 장소 검색이 맨 위, 국내 여행은 1차 시트 그대로
   const placePart = trip.region === "overseas" ? placeEditor(trip, date, item, titleInput) : null;
 
+  // 시간: 줄을 누르면 시간 바퀴가 올라온다. 고른 값은 숨은 칸(#item-time)에 두고 [저장]할 때 읽는다
+  const timeInput = h("input", { id: "item-time", type: "hidden", value: item?.time ?? "" });
+  const timeValue = h("span", { class: item?.time ? "when-value" : "when-value empty" }, item?.time || "없음");
+  const timeRow = h("button", {
+    id: "item-time-btn", class: "when-row", type: "button",
+    onClick: async () => {
+      const picked = await pickTime(timeInput.value);
+      if (picked === null) return;
+      timeInput.value = picked;
+      timeValue.textContent = picked || "없음";
+      timeValue.classList.toggle("empty", !picked);
+    },
+  },
+  h("span", { class: "when-label" }, icon("clock", 18), "시간"),
+  h("span", { class: "when-right" }, timeValue, icon("chevronRight", 18)));
+
+  // 순서: 장소 → 제목 → 날짜·시간 → 상태 → 메모
   const body = [
-    placePart?.el,
+    placePart ? placePart.el : placeTextField(trip, item?.place ?? ""),
     h("label", { class: "field" }, "제목", titleInput),
-    h("label", { class: "field" }, "시간 (선택)", h("input", { id: "item-time", type: "time", value: item?.time ?? "" })),
+    h("div", { class: "when-box" }, timeRow, timeInput),
     h("fieldset", { class: "field" }, h("legend", {}, "상태"),
       h("div", { class: "segmented four" }, Object.keys(STATUS_LABELS).map(statusRadio))),
-    !placePart && placeTextField(trip, item?.place ?? ""),
     h("label", { class: "field" }, "메모 (선택)", h("textarea", { id: "item-memo", value: item?.memo ?? "" })),
     error,
   ];
