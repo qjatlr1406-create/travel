@@ -34,6 +34,9 @@ body {
 }
 
 a { color: inherit; text-decoration: none; }
+/* 아이폰에서 빠르게 두 번 눌러도 화면이 확대되지 않고 두 번 누른 것으로 받는다(두 손가락 확대·스크롤은 그대로).
+   WebKit은 스크롤 상자(지도 판 목록, Day 줄, 바퀴)마다 물려받은 값을 지우므로 누르는 것마다 직접 단다 */
+a, button, input, label, select, textarea, .tl-body, .wheel { touch-action: manipulation; }
 h1, h2, h3 { letter-spacing: -0.02em; }
 
 .view { max-width: 560px; margin: 0 auto; padding: 0 16px 96px; }

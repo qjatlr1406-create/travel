@@ -361,6 +361,18 @@ async function assertTapTargets(page, selector = TAP_TARGETS) {
   assert.deepEqual(small, [], `44px보다 작은 버튼: ${JSON.stringify(small)}`);
 }
 
+// 아이폰은 빠르게 두 번 누르면 화면을 확대한다. 누르는 곳마다 touch-action: manipulation(두 손가락 확대·스크롤은 그대로)
+async function assertNoDoubleTapZoom(page, selector) {
+  const { total, zoomable } = await page.$$eval(selector, (els) => ({
+    total: els.length,
+    zoomable: els
+      .filter((el) => !["manipulation", "none"].includes(getComputedStyle(el).touchAction))
+      .map((el) => el.className || el.tagName),
+  }));
+  assert.ok(total > 0, `${selector}에 맞는 곳이 없음`);
+  assert.deepEqual(zoomable, [], `빠르게 두 번 누르면 확대될 수 있는 곳: ${JSON.stringify(zoomable)}`);
+}
+
 // 아이폰은 글자가 16px보다 작은 입력 칸을 누르면 화면을 확대한다
 const TEXT_INPUTS = (scope) => `${scope} input:not([type=radio]):not([type=checkbox]):not([type=hidden]), ${scope} textarea`;
 async function assertInputFont(page, selector) {
@@ -561,6 +573,7 @@ async function tripPeriod(page, context, tag) {
   assert.match(await cal.locator('.cal-day[data-date="2026-12-13"]').getAttribute("class"), /\bsun\b/);
   assert.match(await cal.locator('.cal-day[data-date="2026-12-19"]').getAttribute("class"), /\bsat\b/);
   await assertTapTargets(page, "dialog.range-sheet .cal-day, dialog.range-sheet .cal-nav, dialog.range-sheet .sheet-buttons button");
+  await assertNoDoubleTapZoom(page, "dialog.range-sheet .cal-day, dialog.range-sheet .cal-nav, dialog.range-sheet .sheet-buttons button");
   const overflow = await cal.evaluate((el) => el.scrollWidth - el.clientWidth);
   assert.ok(overflow <= 0, `달력이 가로로 ${overflow}px 넘침`);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-period.png`) });
@@ -732,6 +745,7 @@ async function longPressDrag(page, context, tag) {
   const ghost = page.locator(".drag-ghost");
   const sheet = page.locator("dialog[open]");
   assert.deepEqual(await cardTitles(page), ["하카타역", "점심", "캐널시티 하카타", LONG_TITLE]);
+  await assertNoDoubleTapZoom(page, `${TAP_TARGETS}, .tl-body`);
 
   // 짧게 누르면 지금처럼 일정 시트가 열린다
   await card(page, "점심").locator(".tl-title").tap();
@@ -913,6 +927,15 @@ async function checklist(page, context, tag) {
   assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 초콜릿", "<b>굵게</b>", LONG_MEMO]);
   assert.deepEqual(await checkTexts(page, "done"), []);
 
+  // 적다 만 글자는 다른 줄을 체크하거나 고쳐도 칸에 남는다
+  await input.fill("선크림");
+  await page.getByRole("checkbox", { name: "동전파스" }).click();
+  await page.locator("h2.group", { hasText: "체크한 것 1" }).waitFor();
+  assert.equal(await input.inputValue(), "선크림", "다른 줄을 체크하자 적던 글자가 지워짐");
+  await page.getByRole("checkbox", { name: "동전파스" }).click();
+  await page.locator("h2.group").waitFor({ state: "detached" });
+  assert.equal(await input.inputValue(), "선크림", "체크를 풀자 적던 글자가 지워짐");
+
   // 글자를 누르면 고치기 시트: 바꿔서 저장, 비우고 저장하면 안내
   const sheet = page.locator("dialog[open]");
   await page.getByRole("button", { name: "로이스 초콜릿", exact: true }).click();
@@ -924,6 +947,7 @@ async function checklist(page, context, tag) {
   await sheet.getByRole("button", { name: "저장" }).click();
   await sheet.waitFor({ state: "detached" });
   assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 생초콜릿", "<b>굵게</b>", LONG_MEMO]);
+  assert.equal(await input.inputValue(), "선크림", "다른 줄을 고치자 적던 글자가 지워짐");
   await page.getByRole("button", { name: "로이스 생초콜릿", exact: true }).click();
   await sheet.locator("#check-edit").fill("");
   await sheet.getByRole("button", { name: "저장" }).click();
@@ -946,11 +970,14 @@ async function checklist(page, context, tag) {
   await sheet.getByRole("button", { name: "삭제" }).click();
   await sheet.waitFor({ state: "detached" });
   assert.deepEqual(await checkTexts(page), ["동전파스", "로이스 생초콜릿", LONG_MEMO]);
+  assert.equal(await input.inputValue(), "선크림", "다른 줄을 지우자 적던 글자가 지워짐");
+  await input.fill("");
 
   // 하나를 체크해 두면 새로 고침해도 그대로
   await page.getByRole("checkbox", { name: "로이스 생초콜릿" }).click();
   await page.locator("h2.group", { hasText: "체크한 것 1" }).waitFor();
   await assertTapTargets(page, ".checklist-view a, .checklist-view button, .checklist-view input[type=checkbox]");
+  await assertNoDoubleTapZoom(page, ".checklist-view a, .checklist-view button, .checklist-view input, .checklist-view label");
   await assertInputFont(page, TEXT_INPUTS(".checklist-view"));
   await page.screenshot({ path: path.join(SHOTS, `${tag}-checklist.png`) });
   await page.reload();
@@ -1487,6 +1514,7 @@ async function timeWheel(page, context, tag) {
   assert.equal(await hour.getAttribute("aria-valuenow"), "0");
   assert.equal(await minute.getAttribute("aria-valuenow"), "0");
   await assertTapTargets(page, "dialog.time-sheet .sheet-action, dialog.time-sheet .sheet-buttons button");
+  await assertNoDoubleTapZoom(page, "dialog.time-sheet .wheel, dialog.time-sheet .sheet-action, dialog.time-sheet .sheet-buttons button");
   const overflow = await timeSheet.evaluate((el) => el.scrollWidth - el.clientWidth);
   assert.ok(overflow <= 0, `시간 판이 가로로 ${overflow}px 넘침`);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-time.png`) });

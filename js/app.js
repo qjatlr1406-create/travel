@@ -902,17 +902,25 @@ function noticeSheet(trip, date) {
 }
 
 // ---- 체크리스트(여행마다 살 것·챙길 것) ----
+// 칸에 적다 만 글자. 다른 줄을 체크하거나 고쳐서 화면을 다시 그려도 칸에 남긴다(여행마다 따로)
+let checkDraft = { tripId: null, text: "" };
+
 function checklistView(trip, route) {
   const checks = trip.checklist ?? [];
   const todo = checks.filter((c) => !c.done);
   const done = checks.filter((c) => c.done); // 저장 순서 그대로: 체크를 풀면 원래 자리로 돌아간다
   const input = h("input", {
     id: "check-text", type: "text", placeholder: "살 것·챙길 것 적기…", "aria-label": "살 것·챙길 것", autocomplete: "off",
+    value: checkDraft.tripId === trip.id ? checkDraft.text : "",
+    onInput: () => {
+      checkDraft = { tripId: trip.id, text: input.value };
+    },
   });
   const add = (e) => {
     e.preventDefault();
     const next = addCheck(state, trip.id, input.value);
     if (next === state) return; // 빈 글자는 붙이지 않는다
+    checkDraft = { tripId: trip.id, text: "" };
     commit(next);
     // 다시 그린 칸에 커서를 둔다. 같은 처리 안이라 폰 자판이 닫히지 않고 바로 다음 것을 적는다
     app.querySelector("#check-text")?.focus();
