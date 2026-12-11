@@ -1,6 +1,6 @@
 // 화면 그리기와 이벤트. 데이터 계산은 store.js, 저장은 storage.js가 맡는다.
 import {
-  todayStr, formatDayLabel, formatRangeDot, formatDayDot, formatPeriod, nightsLabel, tripCountdown, formatLongDay,
+  todayStr, formatDayLabel, formatDayDot, formatPeriod, nightsLabel, tripCountdown, formatLongDay,
 } from "./dates.js";
 import {
   getTrip, validateTrip, createTrip, updateTrip, daysLostByPeriodChange, deleteTrip,
@@ -297,9 +297,9 @@ function placeLink(trip, item) {
   return href ? { href, label: mapLabel(trip.region) } : null;
 }
 
-/** 카드 둘째 줄 "분류 · 동네 · 시간". 고정하지 않은 장소는 분류·동네 대신 장소 글자, 빈 칸은 뺀다 */
+/** 카드 둘째 줄 "분류 · 동네". 고정하지 않은 장소는 장소 글자, 빈 칸은 뺀다(시간은 아래 작은 표시로) */
 function metaLine(item) {
-  const parts = item.pin ? [item.pin.category, item.pin.area, item.time] : [item.place, item.time];
+  const parts = item.pin ? [item.pin.category, item.pin.area] : [item.place];
   return parts.filter(Boolean).join(" · ");
 }
 
@@ -351,13 +351,15 @@ function timelineItem(trip, date, item, { n, index, count, mapReady }) {
     ];
   return h("li", { class: `tl-item${item.done ? " done" : ""}`, id: `item-${item.id}` },
     marker,
-    h("div", { class: "tl-body", onClick: () => itemSheet(trip, date, item) },
-      h("div", { class: "tl-line1" },
-        h("span", { class: "tl-title" }, item.title),
-        h("span", { class: `tag tag-${item.status}` }, STATUS_LABELS[item.status] ?? item.status)),
-      meta && h("div", { class: "tl-meta" }, meta),
-      item.memo && h("div", { class: "tl-memo" }, item.memo)),
-    actions,
+    h("div", { class: "tl-card" },
+      h("div", { class: "tl-body", onClick: () => itemSheet(trip, date, item) },
+        h("div", { class: "tl-title" }, item.title),
+        meta && h("div", { class: "tl-meta" }, meta),
+        item.memo && h("div", { class: "tl-memo" }, item.memo),
+        h("div", { class: "tl-chips" },
+          item.time && h("span", { class: "tl-time" }, item.time),
+          h("span", { class: `tag tag-${item.status}` }, STATUS_LABELS[item.status] ?? item.status))),
+      actions),
   );
 }
 
@@ -568,7 +570,7 @@ function tripView(trip, route) {
         class: "day-pill", href: `#/trip/${trip.id}?day=${d}`, "aria-current": d === date ? "page" : null,
       }, `Day ${i + 1}`))),
     (items.length > 0 || editMode) && h("button", {
-      class: "edit-toggle", type: "button",
+      class: `edit-toggle${editMode ? " on" : ""}`, type: "button",
       onClick: () => {
         editMode = !editMode;
         render();
@@ -578,18 +580,23 @@ function tripView(trip, route) {
 
   const notice = day.notice
     ? h("div", { class: "notice" },
+      h("span", { class: "notice-icon" }, icon("info", 18)),
       h("p", { class: "notice-text" }, day.notice),
       h("button", { class: "text-btn", type: "button", "aria-label": "안내 수정", onClick: () => noticeSheet(trip, date) }, "수정"))
     : h("button", { class: "link-btn", type: "button", onClick: () => noticeSheet(trip, date) }, "+ 안내 추가");
 
   const mode = mapMode(trip);
   const mapReady = mode === "map" && mapsStatus() === "ready";
+  const today = todayStr();
+  const left = tripCountdown(trip, today);
+  const leftText = left.kind === "before" ? ` · D-${left.days}` : left.kind === "during" ? " · 여행 중" : "";
   const header = h("header", { class: "topbar trip-top" },
-    h("a", { class: "icon-btn", href: "#/", "aria-label": "여행 목록" }, icon("back", 22)),
+    h("a", { class: "icon-btn back-btn", href: "#/", "aria-label": "여행 목록" }, icon("back", 24)),
     h("div", { class: "trip-title" },
       h("h1", {}, trip.name),
-      h("div", { class: "trip-dates" }, formatRangeDot(trip.start, trip.end))),
-    h("a", { class: "icon-btn", href: `#/trip/${trip.id}/edit`, "aria-label": "여행 설정" }, icon("pencil")));
+      h("div", { class: "trip-dates" }, formatPeriod(trip.start, trip.end, today) + leftText)),
+    h("a", { class: "head-btn", href: `#/trip/${trip.id}/edit`, "aria-label": "여행 설정" },
+      icon("pencil", 21), h("span", { class: "head-label" }, "설정")));
   const heading = h("h2", { class: "day-heading" },
     `Day ${dates.indexOf(date) + 1}`, " ", h("span", { class: "day-heading-date" }, formatDayDot(date)));
   const list = items.length

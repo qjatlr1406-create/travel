@@ -96,7 +96,9 @@ async function schedule(page, tag) {
     path.join(SHOTS, `${tag}-sheet.png`));
   const cafe = card(page, "안목해변 카페");
   assert.match(await cafe.innerText(), /확정/);
-  assert.equal(await cafe.locator(".tl-meta").innerText(), "안목해변 & 카페 #1 · 10:00");
+  assert.equal(await cafe.locator(".tl-meta").innerText(), "안목해변 & 카페 #1");
+  assert.equal(await cafe.locator(".tl-time").innerText(), "10:00");
+  assert.equal(await cafe.locator(".tl-chips .tag").innerText(), "확정");
   assert.equal(await cafe.locator(".tl-memo").innerText(), "<b>굵게</b>");
   assert.equal(await cafe.locator(".tl-dot").count(), 1, "고정 장소가 없으면 번호 대신 점");
   const naver = cafe.getByRole("link", { name: "네이버 지도에서 열기" });
@@ -105,6 +107,7 @@ async function schedule(page, tag) {
 
   await addItem(page, { title: "점심" });
   assert.equal(await card(page, "점심").locator(".map-btn").count(), 0);
+  assert.equal(await card(page, "점심").locator(".tl-time").count(), 0, "시간이 없으면 시간 표시도 없다");
   await assertTapTargets(page);
 
   // ⇅편집: 위로·아래로·삭제가 나오고, 실수로 누르지 않게 지도·완료는 숨는다
@@ -380,14 +383,18 @@ async function overseasTimeline(page, context, tag) {
   await seed(context, fukuokaTrip());
   await page.goto(new URL("#/trip/t2", BASE).href);
   await card(page, "캐널시티 하카타").waitFor();
-  assert.equal(await page.locator(".trip-dates").innerText(), "2026.12.14 - 12.16");
+  assert.match(await page.locator(".trip-dates").innerText(), /^12\.14\(월\) – 12\.16\(수\)( · (D-\d+|여행 중))?$/);
+  assert.equal(await page.getByRole("link", { name: "여행 설정" }).innerText(), "설정");
+  assert.equal(await page.locator(".notice svg").count(), 1, "안내 상자 앞에 ⓘ 아이콘");
 
   // 번호는 고정한 장소에만 붙고, 장소 없는 일정은 점
   assert.deepEqual(await page.locator(".tl-num").allInnerTexts(), ["1", "2"]);
   assert.equal(await card(page, "점심").locator(".tl-dot").count(), 1);
   assert.equal(await card(page, "점심").locator(".tl-num").count(), 0);
   assert.equal(await card(page, "하카타역").getByRole("button", { name: "지도에서 1번 보기" }).count(), 1);
-  assert.equal(await card(page, "하카타역").locator(".tl-meta").innerText(), "기차역 · 하카타구 · 10:00");
+  assert.equal(await card(page, "하카타역").locator(".tl-meta").innerText(), "기차역 · 하카타구");
+  assert.equal(await card(page, "하카타역").locator(".tl-time").innerText(), "10:00");
+  assert.equal(await card(page, "하카타역").locator(".tl-chips .tag").innerText(), "확정");
   assert.equal(await page.locator("#item-a4 .tl-meta").innerText(), "博多阪急");
 
   // 거리 배지: 1번과 2번 사이에 하나, 2번 카드 바로 위, 누르면 구글 길찾기
