@@ -363,10 +363,13 @@ async function offlineApp(page, context, tag) {
   await page.locator(".trip-card", { hasText: "후쿠오카 여행" }).waitFor();
   assert.match(await page.locator(".trip-card", { hasText: "후쿠오카 여행" }).innerText(), /D-\d+|여행 중|다녀옴/);
 
-  // 홈 화면에 추가할 때 쓰는 매니페스트와 아이콘
+  // 홈 화면에 추가할 때 쓰는 매니페스트와 아이콘: 앱 이름 '루트온'
   const manifest = await (await page.request.get(new URL("manifest.webmanifest", BASE).href)).json();
   assert.equal(manifest.display, "standalone");
-  assert.equal(manifest.name, "여행");
+  assert.equal(manifest.name, "루트온");
+  assert.equal(manifest.short_name, "루트온");
+  assert.equal(await page.title(), "루트온");
+  assert.equal(await page.locator('meta[name="apple-mobile-web-app-title"]').getAttribute("content"), "루트온");
   // 안드로이드 위 상태 줄과 여는 화면도 앱 바탕과 같은 아이보리
   assert.equal(manifest.theme_color, "#FAF6EF");
   assert.equal(manifest.background_color, "#FAF6EF");
@@ -375,6 +378,32 @@ async function offlineApp(page, context, tag) {
     const res = await page.request.get(new URL(`icons/icon-${size}.png`, BASE).href);
     assert.equal(res.status(), 200, `icon-${size}`);
     assert.match(res.headers()["content-type"], /image\/png/);
+    // 그림(시안 A '루트')은 모래색 바탕을 꽉 채운다(예전 파랑이 아님). 안드로이드가 둥글게 잘라 내는 곳,
+    // 곧 가운데 지름 80% 동그라미 밖에는 바탕색만 있다
+    const pic = await page.evaluate(async (src) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      const { data } = ctx.getImageData(0, 0, c.width, c.height);
+      const px = (x, y) => Array.from(data.slice((y * c.width + x) * 4, (y * c.width + x) * 4 + 3));
+      const isSand = ([r, g, b]) => Math.abs(r - 241) <= 2 && Math.abs(g - 232) <= 2 && Math.abs(b - 218) <= 2;
+      const half = c.width / 2;
+      let outside = 0;
+      for (let y = 0; y < c.height; y++) {
+        for (let x = 0; x < c.width; x++) {
+          if (Math.hypot(x + 0.5 - half, y + 0.5 - half) > half * 0.8 && !isSand(px(x, y))) outside++;
+        }
+      }
+      return { w: img.naturalWidth, h: img.naturalHeight, corner: px(2, 2), cornerSand: isSand(px(2, 2)), outside };
+    }, new URL(`icons/icon-${size}.png`, BASE).href);
+    assert.deepEqual([pic.w, pic.h], [size, size], `icon-${size} 크기`);
+    assert.ok(pic.cornerSand, `icon-${size} 귀퉁이 색 ${pic.corner}`);
+    assert.equal(pic.outside, 0, `icon-${size}: 가운데 80% 밖에 그림이 있다`);
   }
   assert.equal(await page.locator('link[rel="manifest"]').count(), 1);
   assert.equal(await page.locator('link[rel="apple-touch-icon"]').count(), 1);

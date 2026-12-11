@@ -1,6 +1,6 @@
 {
-  "name": "여행",
-  "short_name": "여행",
+  "name": "루트온",
+  "short_name": "루트온",
   "description": "날짜별 여행 일정",
   "lang": "ko",
   "start_url": "./",
