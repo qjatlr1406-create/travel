@@ -1,6 +1,6 @@
 // 여행 기간 달력: 아래에서 올라오는 판에서 시작 날짜와 끝 날짜를 차례로 누른다.
 // 고르는 규칙(끝으로 시작보다 이른 날을 누르면 새 시작)은 dates.js의 nextRange가 맡는다.
-import { h, icon, openSheet } from "./ui.js";
+import { h, icon, openSheet, closeOnOutsideTap } from "./ui.js";
 import { monthCells, nextRange, formatPeriod, nightsLabel } from "./dates.js";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
@@ -14,7 +14,7 @@ function rangeLabel({ start, end }, today) {
 
 /**
  * 기간 판을 열고 고른 기간을 돌려준다.
- * [완료] {start, end}(둘 다 골라야 눌린다), [취소]·Esc·뒤로 가기 null(바꾸지 않음)
+ * [완료] {start, end}(둘 다 골라야 눌린다), [취소]·Esc·뒤로 가기·바깥 누르기 null(바꾸지 않음)
  */
 export function pickRange(current, today) {
   let range = { start: current?.start || null, end: current?.end || null };
@@ -97,6 +97,7 @@ export function pickRange(current, today) {
     ], { className: "range-sheet" });
     // Esc·뒤로 가기로 닫히면 바꾸지 않음(이미 값을 넘겼으면 무시된다)
     dialog.addEventListener("close", () => resolve(null));
+    closeOnOutsideTap(dialog, () => finish(null));
     showMonth();
   });
 }

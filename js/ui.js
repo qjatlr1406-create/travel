@@ -84,3 +84,25 @@ export function openSheet(title, body, buttons, { action = null, className = "" 
   dialog.showModal();
   return dialog;
 }
+
+/**
+ * 판 바깥(어두운 곳)을 누르면 onOutside를 부른다. 고르기만 하는 판(시간·기간)에 쓴다.
+ * 적는 칸이 있는 시트에는 쓰지 않는다(잘못 눌러 적던 것을 잃지 않게).
+ * 어두운 곳을 누르면 판(dialog) 자신이 눌린 것으로 오므로 판의 네모 밖인지 본다.
+ * 판 안에서 누르기 시작해 바깥에서 뗀 것은 세지 않는다.
+ */
+export function closeOnOutsideTap(dialog, onOutside) {
+  const outside = (e) => {
+    if (e.target !== dialog) return false;
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressedOutside = false;
+  dialog.addEventListener("pointerdown", (e) => {
+    pressedOutside = outside(e);
+  });
+  dialog.addEventListener("click", (e) => {
+    if (pressedOutside && outside(e)) onOutside();
+    pressedOutside = false;
+  });
+}

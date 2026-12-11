@@ -1,20 +1,33 @@
 // 시간 바퀴: 아래에서 올라오는 판에서 시(00~23)·분(00~59)을 밀어서 고른다.
-// 손가락·마우스 휠은 브라우저의 스크롤 맞춤(scroll-snap)이 맡고, 숫자 목록을 세 번 이어 붙여 끝이 없어 보이게 한다.
-import { h, openSheet } from "./ui.js";
+// 손가락·마우스 휠은 브라우저의 스크롤 맞춤(scroll-snap)이 맡고, 숫자 목록을 여러 번 이어 붙여 끝이 없어 보이게 한다.
+import { h, openSheet, closeOnOutsideTap } from "./ui.js";
 
 /** 한 줄 높이(px). style.css의 .wheel-row와 같다. 보이는 다섯 줄 중 가운데가 고른 값이다 */
 export const ROW = 48;
 
 const mod = (n, m) => ((n % m) + m) % m;
 
+/** 가운데 묶음에서 위·아래로 이만큼(px)은 끝에 닿지 않고 구른다. 안드로이드에서 가장 세게 밀면 7000px 남짓 간다 */
+const ROOM = 8000;
+
+/** 숫자 목록을 이어 붙이는 묶음 수(홀수, 가운데 묶음 위·아래로 ROOM 이상). 시(24줄)는 15묶음, 분(60줄)은 7묶음 */
+export function wheelCopies(count) {
+  return 2 * Math.ceil(ROOM / (count * ROW)) + 1;
+}
+
+/** 띠에 가장 가까운 줄의 번호. 끝을 넘어 당겨져도(아이폰의 튕김) 띠에 가장 가까운 것은 끝 줄이다 */
+function rowIndex(scrollTop, count) {
+  return Math.min(Math.max(Math.round(scrollTop / ROW), 0), wheelCopies(count) * count - 1);
+}
+
 /** 스크롤 위치에서 가운데 띠에 있는 값(줄 사이면 가까운 줄) */
 export function wheelValue(scrollTop, count) {
-  return mod(Math.round(scrollTop / ROW), count);
+  return mod(rowIndex(scrollTop, count), count);
 }
 
 /** 그 값이 가운데 묶음에서 띠에 오는 스크롤 위치(위·아래 빈 칸 두 줄이 있어서 줄 번호 × 높이) */
 export function wheelScrollTop(value, count) {
-  return (count + value) * ROW;
+  return (((wheelCopies(count) - 1) / 2) * count + value) * ROW;
 }
 
 /** 하나씩 옮기기. 끝이 이어진다(23 다음은 00) */
@@ -36,8 +49,9 @@ const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** 바퀴 하나. start()는 판이 화면에 붙은 뒤에 불러 처음 값을 띠에 맞춘다 */
 function wheel({ count, value, label, unit }) {
+  const copies = wheelCopies(count);
   const rows = [];
-  for (let copy = 0; copy < 3; copy++) {
+  for (let copy = 0; copy < copies; copy++) {
     for (let v = 0; v < count; v++) rows.push(h("div", { class: "wheel-row", "aria-hidden": "true" }, String(v).padStart(2, "0")));
   }
   const el = h("div", {
@@ -51,7 +65,7 @@ function wheel({ count, value, label, unit }) {
 
   /** 가운데 줄은 크고 진하게, 멀어질수록 작고 흐리게. 화면 읽기 프로그램에는 지금 값을 알린다 */
   function paint() {
-    const k = Math.round(el.scrollTop / ROW);
+    const k = rowIndex(el.scrollTop, count);
     for (const row of lit) row.className = "wheel-row";
     lit = [];
     for (let d = -3; d <= 3; d++) {
@@ -70,8 +84,8 @@ function wheel({ count, value, label, unit }) {
     clearTimeout(timer);
     timer = null;
     if (touching) return;
-    const k = Math.round(el.scrollTop / ROW);
-    if (k < count || k >= 2 * count) el.scrollTop = wheelScrollTop(mod(k, count), count);
+    const k = rowIndex(el.scrollTop, count);
+    if (Math.floor(k / count) !== (copies - 1) / 2) el.scrollTop = wheelScrollTop(k % count, count);
     paint();
   }
   const settleLater = () => {
@@ -81,7 +95,9 @@ function wheel({ count, value, label, unit }) {
 
   el.addEventListener("scroll", () => {
     paint();
-    if (!("onscrollend" in window)) settleLater(); // scrollend가 없는 브라우저는 마지막 스크롤 뒤 150ms
+    // 손을 뗀 뒤에도 구르는 동안은 옮기기를 미룬다(구르는 중에 옮기면 안드로이드에서 바퀴가 바로 멈춘다).
+    // scrollend가 없는 브라우저는 늘 마지막 스크롤 뒤 150ms에 옮긴다
+    if (timer || !("onscrollend" in window)) settleLater();
   }, { passive: true });
   el.addEventListener("scrollend", settle);
   el.addEventListener("touchstart", () => {
@@ -116,7 +132,7 @@ function wheel({ count, value, label, unit }) {
 
 /**
  * 시간 판을 열고 고른 값을 돌려준다.
- * [완료] "HH:MM", [지우기] ""(시간 없음), [취소]·Esc·뒤로 가기 null(바꾸지 않음)
+ * [완료] "HH:MM", [지우기] ""(시간 없음), [취소]·Esc·뒤로 가기·바깥 누르기 null(바꾸지 않음)
  */
 export function pickTime(current) {
   const start = parseTime(current);
@@ -145,6 +161,7 @@ export function pickTime(current) {
     });
     // Esc·뒤로 가기로 닫히면 바꾸지 않음(이미 값을 넘겼으면 무시된다)
     dialog.addEventListener("close", () => resolve(null));
+    closeOnOutsideTap(dialog, () => finish(null));
     hour.start();
     minute.start();
   });

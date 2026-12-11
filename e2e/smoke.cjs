@@ -373,8 +373,28 @@ async function assertNoDoubleTapZoom(page, selector) {
   assert.deepEqual(zoomable, [], `빠르게 두 번 누르면 확대될 수 있는 곳: ${JSON.stringify(zoomable)}`);
 }
 
+/** 글자 색과 바탕색의 대비(WCAG). 둘 다 getComputedStyle의 "rgb(r, g, b)" */
+function contrastRatio(fg, bg) {
+  const lum = (css) => {
+    const [r, g, b] = css.match(/[\d.]+/g).slice(0, 3).map((v) => {
+      const c = Number(v) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** 판 바깥(어두운 곳)을 손가락으로 누른다: 판 위쪽 빈 곳의 가운데 */
+async function tapOutside(page, sheet) {
+  const box = await sheet.boundingBox();
+  assert.ok(box.y > 40, `판 위에 누를 바깥이 없음(${box.y}px)`);
+  await page.touchscreen.tap(box.x + box.width / 2, box.y / 2);
+}
+
 // 아이폰은 글자가 16px보다 작은 입력 칸을 누르면 화면을 확대한다
-const TEXT_INPUTS = (scope) => `${scope} input:not([type=radio]):not([type=checkbox]):not([type=hidden]), ${scope} textarea`;
+const TEXT_INPUTS =(scope) => `${scope} input:not([type=radio]):not([type=checkbox]):not([type=hidden]), ${scope} textarea`;
 async function assertInputFont(page, selector) {
   const small = await page.$$eval(selector, (els) => els
     .map((el) => ({ what: el.id || el.type, size: parseFloat(getComputedStyle(el).fontSize) }))
@@ -590,6 +610,14 @@ async function tripPeriod(page, context, tag) {
   assert.equal(await rangeText.innerText(), "12.20(일) · 당일치기");
   await cal.getByRole("button", { name: "취소" }).click();
   await cal.waitFor({ state: "detached" });
+  assert.equal(await periodValue.innerText(), "12.14(월) – 12.16(수) · 2박 3일");
+
+  // 판 바깥(어두운 곳)을 눌러도 [취소]와 같다
+  await page.locator("#trip-period").click();
+  await cal.waitFor();
+  await tapDay(cal, "2026-12-21");
+  await tapOutside(page, cal);
+  await cal.waitFor({ state: "detached", timeout: 2000 });
   assert.equal(await periodValue.innerText(), "12.14(월) – 12.16(수) · 2박 3일");
 
   // 올해가 아닌 여행의 설정: 달력이 그 여행의 달에서 열린다
@@ -1515,6 +1543,22 @@ async function timeWheel(page, context, tag) {
   assert.equal(await minute.getAttribute("aria-valuenow"), "0");
   await assertTapTargets(page, "dialog.time-sheet .sheet-action, dialog.time-sheet .sheet-buttons button");
   await assertNoDoubleTapZoom(page, "dialog.time-sheet .wheel, dialog.time-sheet .sheet-action, dialog.time-sheet .sheet-buttons button");
+  // 바퀴에 보이는 다섯 숫자 모두 바탕과 대비 4.5:1 이상(가운데에서 먼 숫자도)
+  const sheetBg = await timeSheet.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const shown = await hour.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return [...el.querySelectorAll(".wheel-row")]
+      .filter((row) => {
+        const r = row.getBoundingClientRect();
+        return r.bottom > box.top + 1 && r.top < box.bottom - 1;
+      })
+      .map((row) => [row.textContent, getComputedStyle(row).color]);
+  });
+  assert.deepEqual(shown.map(([text]) => text), ["22", "23", "00", "01", "02"]);
+  for (const [text, color] of shown) {
+    const ratio = contrastRatio(color, sheetBg);
+    assert.ok(ratio >= 4.5, `바퀴 숫자 ${text}의 대비 ${ratio.toFixed(2)}:1(${color})`);
+  }
   const overflow = await timeSheet.evaluate((el) => el.scrollWidth - el.clientWidth);
   assert.ok(overflow <= 0, `시간 판이 가로로 ${overflow}px 넘침`);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-time.png`) });
@@ -1580,6 +1624,26 @@ async function timeWheel(page, context, tag) {
   assert.equal(await timeValue.innerText(), "15:00");
   assert.equal(await page.locator("dialog[open] #item-title").inputValue(), "메모 지키기");
 
+  // 판 바깥(어두운 곳)을 누르면 [취소]와 같다. 판 안을 누르거나, 판 안에서 눌러 바깥에서 떼면 닫히지 않는다
+  await timeBtn.click();
+  await timeSheet.waitFor();
+  await hour.focus();
+  await hour.press("ArrowDown");
+  const titleBox = await timeSheet.locator(".sheet-title").boundingBox();
+  const inside = [titleBox.x + 12, titleBox.y + titleBox.height / 2]; // 제목 줄 왼쪽 빈 곳
+  await page.touchscreen.tap(...inside);
+  const sheetBox = await timeSheet.boundingBox();
+  await page.mouse.move(...inside);
+  await page.mouse.down();
+  await page.mouse.move(sheetBox.x + sheetBox.width / 2, sheetBox.y / 2, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  assert.equal(await timeSheet.count(), 1, "판 안을 눌렀는데 닫힘");
+  await tapOutside(page, timeSheet);
+  await timeSheet.waitFor({ state: "detached", timeout: 2000 });
+  assert.equal(await timeValue.innerText(), "15:00");
+  assert.equal(await page.locator("dialog[open] #item-title").inputValue(), "메모 지키기");
+
   // 마우스 휠로도 움직인다(노트북)
   await timeBtn.click();
   await timeSheet.waitFor();
@@ -1588,6 +1652,27 @@ async function timeWheel(page, context, tag) {
   await page.mouse.wheel(0, 96);
   await page.waitForFunction((b) =>
     document.querySelector('dialog.time-sheet [aria-label="분"]').getAttribute("aria-valuenow") !== b, before);
+
+  // 세게 밀고 손을 뗀 뒤 바퀴가 구르는 동안(스크롤이 이어지는 동안)은 다른 묶음으로 옮기지 않는다.
+  // 옮기면 안드로이드에서 구르던 바퀴가 바로 멈춘다. 다 멈춘 뒤에 같은 숫자 그대로 가운데 묶음으로 옮긴다
+  const fling = await hour.evaluate(async (el) => {
+    const { wheelScrollTop } = await import("./js/timeWheel.js");
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    el.dispatchEvent(new Event("touchstart"));
+    el.scrollTop = 5 * 48; // 맨 앞 묶음의 05
+    await wait(100);
+    el.dispatchEvent(new Event("touchend"));
+    for (let t = 0; t < 400; t += 30) {
+      await wait(30);
+      el.dispatchEvent(new Event("scroll")); // 손을 뗀 뒤에도 구르는 중
+    }
+    const rolling = el.scrollTop;
+    await wait(400);
+    return { rolling, settled: el.scrollTop, middle: wheelScrollTop(5, 24), value: el.getAttribute("aria-valuenow") };
+  });
+  assert.equal(fling.rolling, 5 * 48, "구르는 중에 바퀴를 옮김(안드로이드에서는 구르던 바퀴가 멈춘다)");
+  assert.equal(fling.settled, fling.middle, "다 멈춘 뒤 가운데 묶음으로 옮기지 않음");
+  assert.equal(fling.value, "5");
   await timeSheet.getByRole("button", { name: "취소" }).click();
   await timeSheet.waitFor({ state: "detached" });
   await page.locator("dialog[open]").getByRole("button", { name: "저장" }).click();
