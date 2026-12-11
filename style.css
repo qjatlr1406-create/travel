@@ -465,9 +465,31 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
 }
 .when-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 16px; }
 .when-label { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
+/* 날짜 줄: 왼쪽에 '날짜'와 고른 날, 오른쪽에 Day 칩(많으면 옆으로 민다) */
+.when-day { cursor: default; padding: 10px 10px 10px 14px; gap: 12px; }
+.when-label-col { flex: none; display: flex; flex-direction: column; gap: 2px; }
+.when-date { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.day-chips {
+  position: relative; flex: 1; min-width: 0; display: flex; gap: 6px; padding: 4px; margin: -4px;
+  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+}
+.day-chips::-webkit-scrollbar { display: none; }
+.day-chip { flex: none; position: relative; }
+.day-chip:first-child { margin-left: auto; } /* 칩이 적으면 오른쪽에 붙고, 넘치면 왼쪽부터 민다 */
+.day-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.day-chip span {
+  display: flex; align-items: center; height: var(--tap); padding: 0 12px; border: 1.5px solid var(--line); border-radius: 999px;
+  background: var(--card); color: var(--label); font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer;
+}
+.day-chip input:checked + span { border-color: var(--primary); background: var(--primary); color: #fff; font-weight: 800; }
+.day-chip input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
+.when-day + .when-row { position: relative; }
+.when-day + .when-row::before {
+  content: ""; position: absolute; top: 0; left: 14px; right: 14px; height: 1px; background: var(--line-soft);
+}
 .when-label svg, .when-right svg { flex: none; color: var(--muted); }
 .when-right { display: flex; align-items: center; gap: 4px; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.when-value.empty { color: var(--muted); font-size: 16px; font-weight: 600; }
+.when-value.is-none { color: var(--muted); font-size: 16px; font-weight: 600; }
 
 /* ---- 시간 바퀴 ---- */
 .time-sheet .sheet-body { padding-top: 14px; padding-bottom: 24px; }

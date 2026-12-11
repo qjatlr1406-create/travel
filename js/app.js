@@ -5,7 +5,7 @@ import {
 import {
   getTrip, validateTrip, createTrip, updateTrip, daysLostByPeriodChange, deleteTrip,
   setLastTrip, sortTrips, defaultDay, STATUS_LABELS,
-  addItem, updateItem, deleteItem, moveItem, toggleDone, setNotice, mapUrl, mapLabel,
+  addItem, updateItem, deleteItem, moveItem, moveItemToDay, toggleDone, setNotice, mapUrl, mapLabel,
   exportJson, importJson, backupFileName, stalePins, setPin, setDest,
 } from "./store.js";
 import { load, save, openStorage } from "./storage.js";
@@ -292,6 +292,17 @@ function tripForm(trip) {
 
 // ---- 일정 화면 ----
 let editMode = false; // ⇅편집. 다른 날이나 다른 화면으로 가면 끈다
+let pendingFlash = null; // 다른 날로 옮긴 일정의 id: 그날 화면을 그린 뒤 잠깐 강조한다
+
+/** 다른 날로 옮긴(또는 다른 날에 새로 넣은) 일정: 저장하고 그날 화면으로 가서 그 일정을 강조한다 */
+function showOnDay(next, tripId, toDate, itemId) {
+  state = next;
+  saveFailed = !save(storage, state);
+  pendingFlash = itemId;
+  const hash = `#/trip/${tripId}?day=${toDate}`;
+  if (location.hash === hash) render(); // 주소가 이미 같으면 hashchange가 오지 않는다
+  else location.hash = hash;
+}
 
 /** [지도] 버튼: 고정한 장소는 구글 지도에서 그 장소로, 글자로만 적은 장소는 1차처럼 이름 검색으로 */
 function placeLink(trip, item) {
@@ -566,6 +577,11 @@ function tripView(trip, route) {
   const date = trip.days[route.day] ? route.day : defaultDay(trip, todayStr());
   const day = trip.days[date];
   const items = day.items;
+  if (pendingFlash) {
+    const id = pendingFlash;
+    pendingFlash = null;
+    afterRender.push(() => flashItem(id));
+  }
 
   const dayBar = h("div", { class: "day-bar" },
     h("nav", { class: "day-pills", "aria-label": "날짜" },
@@ -737,9 +753,24 @@ function itemSheet(trip, date, item) {
   // 해외 여행은 장소 검색이 맨 위, 국내 여행은 1차 시트 그대로
   const placePart = trip.region === "overseas" ? placeEditor(trip, date, item, titleInput) : null;
 
+  // 날짜: Day 칩 중 하나를 고른다(처음에는 시트를 연 날). 날이 많으면 칩 줄을 옆으로 민다
+  const dayText = h("span", { class: "when-date" }, formatDayDot(date));
+  const chips = h("div", { class: "day-chips", role: "radiogroup", "aria-label": "날짜" },
+    Object.keys(trip.days).sort().map((d, i) => h("label", { class: "day-chip" },
+      h("input", {
+        type: "radio", name: "item-day", value: d, checked: d === date, "aria-label": `Day ${i + 1}, ${formatDayDot(d)}`,
+        onChange: () => {
+          dayText.textContent = formatDayDot(d);
+        },
+      }),
+      h("span", {}, `Day ${i + 1}`))));
+  const dayRow = h("div", { class: "when-row when-day" },
+    h("span", { class: "when-label-col" }, h("span", { class: "when-label" }, "날짜"), dayText),
+    chips);
+
   // 시간: 줄을 누르면 시간 바퀴가 올라온다. 고른 값은 숨은 칸(#item-time)에 두고 [저장]할 때 읽는다
   const timeInput = h("input", { id: "item-time", type: "hidden", value: item?.time ?? "" });
-  const timeValue = h("span", { class: item?.time ? "when-value" : "when-value empty" }, item?.time || "없음");
+  const timeValue = h("span", { class: item?.time ? "when-value" : "when-value is-none" }, item?.time || "없음");
   const timeRow = h("button", {
     id: "item-time-btn", class: "when-row", type: "button",
     onClick: async () => {
@@ -747,17 +778,17 @@ function itemSheet(trip, date, item) {
       if (picked === null) return;
       timeInput.value = picked;
       timeValue.textContent = picked || "없음";
-      timeValue.classList.toggle("empty", !picked);
+      timeValue.classList.toggle("is-none", !picked);
     },
   },
-  h("span", { class: "when-label" }, icon("clock", 18), "시간"),
+  h("span", { class: "when-label" }, "시간"),
   h("span", { class: "when-right" }, timeValue, icon("chevronRight", 18)));
 
   // 순서: 장소 → 제목 → 날짜·시간 → 상태 → 메모
   const body = [
     placePart ? placePart.el : placeTextField(trip, item?.place ?? ""),
     h("label", { class: "field" }, "제목", titleInput),
-    h("div", { class: "when-box" }, timeRow, timeInput),
+    h("div", { class: "when-box" }, dayRow, timeRow, timeInput),
     h("fieldset", { class: "field" }, h("legend", {}, "상태"),
       h("div", { class: "segmented four" }, Object.keys(STATUS_LABELS).map(statusRadio))),
     h("label", { class: "field" }, "메모 (선택)", h("textarea", { id: "item-memo", value: item?.memo ?? "" })),
@@ -779,8 +810,17 @@ function itemSheet(trip, date, item) {
       error.textContent = "제목을 입력해 주세요";
       return;
     }
+    const toDate = form.querySelector("input[name=item-day]:checked")?.value ?? date;
     dialog.close();
-    commit(item ? updateItem(state, trip.id, date, item.id, fields) : addItem(state, trip.id, date, fields).state);
+    if (toDate === date) {
+      commit(item ? updateItem(state, trip.id, date, item.id, fields) : addItem(state, trip.id, date, fields).state);
+    } else if (item) {
+      // 다른 날을 골랐으면 고친 내용을 저장하고 그날 맨 끝으로 보낸다(장소·메모·완료 표시는 그대로)
+      showOnDay(moveItemToDay(updateItem(state, trip.id, date, item.id, fields), trip.id, date, item.id, toDate), trip.id, toDate, item.id);
+    } else {
+      const added = addItem(state, trip.id, toDate, fields);
+      showOnDay(added.state, trip.id, toDate, added.item.id);
+    }
   };
   const remove = () => {
     if (!confirm(`'${item.title}' 일정을 지울까요?`)) return;
@@ -792,6 +832,12 @@ function itemSheet(trip, date, item) {
     h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),
     h("button", { class: "btn btn-primary", type: "submit", onClick: onSave }, "저장"),
   ], { action: item && h("button", { class: "sheet-action", type: "button", onClick: remove }, "삭제") });
+
+  // 고른 날 칩이 칩 줄 가운데쯤 보이게 민다(열흘짜리 여행의 Day 9처럼 오른쪽 끝에 있을 때)
+  const pickedChip = chips.querySelector("input:checked")?.parentElement;
+  if (pickedChip && chips.scrollWidth > chips.clientWidth) {
+    chips.scrollLeft = pickedChip.offsetLeft - (chips.clientWidth - pickedChip.offsetWidth) / 2;
+  }
 }
 
 function noticeSheet(trip, date) {

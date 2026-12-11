@@ -457,6 +457,91 @@ async function overseasTimeline(page, context, tag) {
   assert.equal(await page.locator(".map-area .fake-pin").count(), 0);
 }
 
+// ---- 일정을 다른 날로 옮기기 (일정 시트의 Day 칩) ----
+// 후쿠오카(3일)에 더해, Day 칩이 옆으로 넘치는 열흘짜리 국내 여행
+function moveTrips() {
+  const data = fukuokaTrip();
+  data.trips.push({
+    id: "t10", name: "열흘 여행", start: "2027-04-01", end: "2027-04-10", region: "domestic", dest: null, checklist: [],
+    days: { "2027-04-09": { notice: "", items: [] } },
+  });
+  return data;
+}
+
+async function moveToDay(page, context, tag) {
+  await seed(context, moveTrips());
+  await page.goto(new URL("#/trip/t2", BASE).href);
+  await card(page, "하카타역").waitFor();
+  const sheet = page.locator("dialog[open]");
+  const chip = (name) => sheet.locator("label.day-chip", { hasText: new RegExp(`^${name}$`) });
+  const picked = () => sheet.locator("input[name=item-day]:checked").getAttribute("value");
+  const addButton = page.getByRole("button", { name: "일정 추가", exact: true });
+
+  // 옮겨도 완료 표시가 남는지 보려고 하카타역을 먼저 완료로 둔다
+  await card(page, "하카타역").getByRole("checkbox", { name: "완료" }).check();
+
+  // 시트를 열면 이 날(Day 1)이 골라져 있고, 날짜 줄에 그 날짜
+  await card(page, "하카타역").locator(".tl-title").click();
+  await sheet.locator(".when-day").waitFor();
+  assert.equal(await sheet.locator(".when-date").innerText(), "12.14 (월)");
+  assert.equal(await picked(), "2026-12-14");
+  await assertTapTargets(page, "dialog[open] .day-chip");
+
+  // Day 2를 고르면 날짜 줄이 바뀐다. 메모도 고쳐 저장하면 Day 2 화면으로 가서 그 일정을 강조한다
+  await chip("Day 2").click();
+  assert.equal(await sheet.locator(".when-date").innerText(), "12.15 (화)");
+  await sheet.locator("#item-memo").fill("짐 맡기고 출발");
+  await sheet.getByRole("button", { name: "저장" }).click();
+  await page.waitForFunction(() => location.hash === "#/trip/t2?day=2026-12-15");
+  await page.locator("#item-a1.flash").waitFor();
+  const moved = card(page, "하카타역");
+  assert.deepEqual(await cardTitles(page), ["하카타역"]);
+  assert.equal(await moved.locator(".tl-num").innerText(), "1");
+  assert.equal(await moved.locator(".tl-time").innerText(), "10:00");
+  assert.equal(await moved.locator(".tl-chips .tag").innerText(), "확정");
+  assert.equal(await moved.locator(".tl-memo").innerText(), "짐 맡기고 출발");
+  assert.ok(await moved.getByRole("checkbox", { name: "완료" }).isChecked(), "완료 표시가 그대로");
+
+  // Day 1에는 없고, 번호는 캐널시티가 1번
+  await page.locator(".day-pill", { hasText: "Day 1" }).click();
+  await card(page, "캐널시티 하카타").waitFor();
+  assert.deepEqual(await cardTitles(page), ["점심", "캐널시티 하카타", LONG_TITLE]);
+  assert.deepEqual(await page.locator(".tl-num").allInnerTexts(), ["1"]);
+
+  // 새 일정은 보고 있는 날(Day 2)이 골라져 있다. Day 3을 골라 저장하면 Day 3 맨 끝에 붙는다
+  await page.locator(".day-pill", { hasText: "Day 2" }).click();
+  await card(page, "하카타역").waitFor();
+  await addButton.click();
+  await sheet.locator(".when-day").waitFor();
+  assert.equal(await picked(), "2026-12-15");
+  assert.equal(await sheet.locator(".when-date").innerText(), "12.15 (화)");
+  await sheet.locator("#item-title").fill("공항 가기");
+  await chip("Day 3").click();
+  await sheet.getByRole("button", { name: "저장" }).click();
+  await page.waitForFunction(() => location.hash === "#/trip/t2?day=2026-12-16");
+  await page.locator(".tl-item.flash", { hasText: "공항 가기" }).waitFor();
+  assert.deepEqual(await cardTitles(page), ["공항 가기"]);
+
+  // 날이 많으면 칩 줄만 옆으로 밀리고 시트는 넘치지 않는다. 고른 날(Day 9) 칩이 보이는 자리에 있다
+  await page.goto(new URL("#/trip/t10?day=2027-04-09", BASE).href);
+  await seen(page, "이 날 일정이 아직 없어요");
+  await addButton.click();
+  await sheet.locator(".when-day").waitFor();
+  assert.equal(await picked(), "2027-04-09");
+  const chips = sheet.locator(".day-chips");
+  const { sw, cw } = await chips.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+  assert.ok(sw > cw, `열흘이면 칩 줄이 옆으로 넘친다 (${sw} <= ${cw})`);
+  const sheetOverflow = await sheet.evaluate((el) => el.scrollWidth - el.clientWidth);
+  assert.ok(sheetOverflow <= 0, `일정 시트가 가로로 ${sheetOverflow}px 넘침`);
+  const inView = await chips.evaluate((el) => {
+    const c = el.querySelector("input:checked").closest("label").getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return c.left >= r.left - 1 && c.right <= r.right + 1;
+  });
+  assert.ok(inView, "고른 날(Day 9) 칩이 보인다");
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-day-chips.png`) });
+}
+
 // ---- 지도 판 (가짜 지도) ----
 const FUKUOKA_CITY = { placeId: "ChIJfukuoka", name: "후쿠오카시", lat: 33.5902, lng: 130.4017 };
 
@@ -962,6 +1047,11 @@ async function timeWheel(page, context, tag) {
 
   // 새 일정은 시간 '없음', 바퀴는 00:00에서 시작한다
   assert.equal(await timeValue.innerText(), "없음");
+  // 시간 줄은 한 줄(56px): '없음'이 줄 가운데에 있다
+  const rowBox = await timeBtn.boundingBox();
+  const valueBox = await timeValue.boundingBox();
+  assert.ok(rowBox.height <= 60, `시간 줄 높이 ${rowBox.height}px`);
+  assert.ok(Math.abs(valueBox.y + valueBox.height / 2 - (rowBox.y + rowBox.height / 2)) <= 3, "'없음'이 시간 줄 가운데에서 벗어남");
   await timeBtn.click();
   await timeSheet.waitFor();
   assert.equal(await hour.getAttribute("aria-valuenow"), "0");
@@ -1058,6 +1148,7 @@ const SCENARIOS = [
   ["여행 목록", tripList],
   ["시간 바퀴", timeWheel],
   ["해외 여행 일정", overseasTimeline, { fakeMaps: true }],
+  ["다른 날로 옮기기", moveToDay, { fakeMaps: true }],
   ["지도", mapPanel, { fakeMaps: true }],
   ["지도가 없을 때", mapFallbacks, { fakeMaps: true }],
   ["장소 검색", placeSearchFlow, { fakeMaps: true }],
