@@ -17,6 +17,46 @@ export function h(tag, props = {}, ...children) {
   return el;
 }
 
+// 주소는 빈칸·줄바꿈·영문 밖 글자(한글 등)·" < >에서 끝난다: 영문 자판의 보이는 글자 중 " < >만 뺀 범위
+const URL_RE = /https?:\/\/[!#-;=?-~]+/gi;
+const TRAILING = ".,;:!?'\"…";
+const CLOSERS = { ")": "(", "]": "[", "}": "{" };
+const countOf = (s, ch) => s.split(ch).length - 1;
+
+/** 주소 끝의 문장부호와 짝 없는 닫는 괄호를 떼어 낸다(위키 주소의 '_(city)'처럼 짝이 맞으면 둔다) */
+function trimUrl(url) {
+  let end = url.length;
+  while (end > 0) {
+    const ch = url[end - 1];
+    const open = CLOSERS[ch];
+    const unbalanced = open && countOf(url.slice(0, end), ch) > countOf(url.slice(0, end), open);
+    if (!TRAILING.includes(ch) && !unbalanced) break;
+    end -= 1;
+  }
+  return url.slice(0, end);
+}
+
+/** 메모 글을 글자 조각 { text }과 링크 조각 { url }으로 나눈다. http(s)만 링크가 되고, 이웃한 글자 조각은 하나로 합친다 */
+export function linkParts(text) {
+  const parts = [];
+  const addText = (t) => {
+    if (!t) return;
+    const last = parts.at(-1);
+    if (last && "text" in last) last.text += t;
+    else parts.push({ text: t });
+  };
+  let at = 0;
+  for (const m of text.matchAll(URL_RE)) {
+    const url = trimUrl(m[0]);
+    if (/^https?:\/\/$/i.test(url)) continue; // 떼고 나니 '://' 뒤가 비었다: 링크가 아니다
+    addText(text.slice(at, m.index));
+    parts.push({ url });
+    at = m.index + url.length;
+  }
+  addText(text.slice(at));
+  return parts;
+}
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ICONS = {
   back: ["M15 5l-7 7 7 7"],

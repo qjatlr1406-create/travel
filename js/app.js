@@ -14,7 +14,7 @@ import {
   numberPins, distanceMeters, formatDistance, googlePlaceUrl, googleDirectionsUrl, GROUPS, GROUP_LABELS, GROUP_COLORS, GROUP_SOFT,
   pinFromPlace, destFromPlace, searchBias, dayMapView,
 } from "./route.js";
-import { h, icon, openSheet, toast } from "./ui.js";
+import { h, icon, linkParts, openSheet, toast } from "./ui.js";
 import { mapsStatus, ensureMaps, retryMaps, onMapsChange, mainMap } from "./mapPanel.js";
 import { placeDetails } from "./maps/google.js";
 import { placeSearch, miniMapBox, metaOf } from "./placeSearch.js";
@@ -406,9 +406,22 @@ function timelineItem(trip, date, item, { n, index, count, mapReady }) {
         h("div", { class: "tl-top" }, item.time && h("span", { class: "tl-time" }, item.time), catChip(item.category)),
         h("div", { class: "tl-title" }, item.title),
         meta && h("div", { class: "tl-meta" }, meta),
-        item.memo && h("div", { class: "tl-memo" }, item.memo)),
+        item.memo && memoText(item.memo)),
       actions),
   );
+}
+
+/**
+ * 카드의 메모. http(s) 주소는 눌러 여는 링크(새 창)이고, 링크를 눌러도 일정 시트는 열리지 않는다.
+ * 링크가 든 메모는 두 줄에서 자르지 않는다(셋째 줄 뒤의 링크도 누를 수 있게)
+ */
+function memoText(memo) {
+  const parts = linkParts(memo);
+  const hasLink = parts.some((p) => p.url);
+  return h("div", { class: hasLink ? "tl-memo has-link" : "tl-memo" },
+    parts.map((p) => p.url
+      ? h("a", { class: "memo-link", href: p.url, target: "_blank", rel: "noopener", onClick: (e) => e.stopPropagation() }, p.url)
+      : p.text));
 }
 
 /** 세로 타임라인: 고정한 장소에만 번호(지도 핀 번호와 같다), 연달아 고정한 장소 사이에 거리 배지 */

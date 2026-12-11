@@ -170,6 +170,7 @@ async function schedule(page, tag) {
   assert.equal(await cafe.locator(".cat-chip").innerText(), "카페");
   assert.equal(await cafe.locator(".tl-dot .cat-circle svg").count(), 1, "카테고리 아이콘 동그라미");
   assert.equal(await cafe.locator(".tl-memo").innerText(), "<b>굵게</b>");
+  assert.equal(await cafe.locator(".tl-memo b, .tl-memo a").count(), 0, "메모 글은 HTML로 넣지 않는다");
   assert.equal(await cafe.locator(".tl-dot").count(), 1, "고정 장소가 없으면 번호 대신 점");
   const naver = cafe.getByRole("link", { name: "네이버 지도에서 열기" });
   assert.equal(await naver.innerText(), "지도");
@@ -366,8 +367,9 @@ async function offlineApp(page, context, tag) {
 }
 
 // ---- 검토 반영: 누르기 쉬운 크기, 저장이 막힌 브라우저, 저장 실패 알림 ----
+// 메모 속 링크는 글 줄 안의 링크라 44px 규칙에서 뺀다(WCAG 2.5.8의 '문장 안 링크' 예외)
 const TAP_TARGETS = [
-  ".tl-item button", ".tl-item a", ".tl-item input[type=checkbox]", ".tl-gap a", ".fab",
+  ".tl-item button", ".tl-item a:not(.memo-link)", ".tl-item input[type=checkbox]", ".tl-gap a", ".fab",
   ".trip-top a", ".day-bar a", ".day-bar button", ".sheet-handle",
 ].join(", ");
 
@@ -489,6 +491,7 @@ const CANAL = {
 };
 const LONG_TITLE = "하카타 한큐 백화점 지하 식품관 博多阪急 デパ地下スイーツ・お惣菜フロア HakataHankyuDepartmentStoreFoodHallSweetsFloor";
 const LONG_MEMO = "https://www.hankyu-dept.co.jp/hakata/shopnews/detail/very-long-path-without-any-spaces-1234567890";
+const A4_MEMO = `지하 1층 식품관\n${LONG_MEMO}`; // 둘째 줄부터 링크: 두 줄에서 자르면 링크 끝이 가려진다
 
 function fukuokaTrip() {
   const fetchedAt = new Date().toISOString();
@@ -505,7 +508,7 @@ function fukuokaTrip() {
           item("a1", "하카타역", { time: "10:00", status: "confirmed", place: "하카타역", pin: pin(HAKATA) }),
           item("a2", "점심", { time: "12:00" }),
           item("a3", "캐널시티 하카타", { place: "캐널시티 하카타", pin: pin(CANAL) }),
-          item("a4", LONG_TITLE, { status: "candidate", place: "博多阪急", memo: LONG_MEMO }),
+          item("a4", LONG_TITLE, { status: "candidate", place: "博多阪急", memo: A4_MEMO }),
         ] },
       },
     }],
@@ -548,6 +551,31 @@ async function overseasTimeline(page, context, tag) {
   assert.match(await pinned.getAttribute("href"), /query_place_id=ChIJhakata/);
   const typed = page.locator("#item-a4").getByRole("link", { name: "구글 지도에서 열기" });
   assert.equal(await typed.getAttribute("href"), "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("博多阪急"));
+
+  // 메모 속 주소는 #1C5FD4 밑줄 링크. 링크가 든 메모는 두 줄에서 자르지 않는다(뒤쪽 링크도 누를 수 있게)
+  const memo = page.locator("#item-a4 .tl-memo");
+  const memoLink = memo.locator("a.memo-link");
+  assert.equal(await memoLink.count(), 1);
+  assert.equal(await memoLink.getAttribute("href"), LONG_MEMO);
+  assert.equal(await memoLink.getAttribute("target"), "_blank");
+  assert.equal(await memoLink.getAttribute("rel"), "noopener");
+  assert.equal(await memo.innerText(), A4_MEMO);
+  assert.deepEqual(await memoLink.evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).textDecorationLine]),
+    ["rgb(28, 95, 212)", "underline"]);
+  assert.ok(await memo.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), "링크가 든 메모가 잘렸다");
+  // 링크를 누르면 새 창으로 열리고 일정 시트는 열리지 않는다(그 주소는 가짜로 'ok'를 돌려준다)
+  await context.route((url) => url.href === LONG_MEMO, (route) => route.fulfill({ contentType: "text/plain", body: "ok" }));
+  const [opened] = await Promise.all([context.waitForEvent("page"), memoLink.click()]);
+  await opened.waitForLoadState();
+  assert.equal(opened.url(), LONG_MEMO);
+  await opened.close();
+  assert.equal(await page.locator("dialog[open]").count(), 0, "링크를 눌렀는데 일정 시트가 열렸다");
+  // 링크 밖 메모 글자('지하 1층 식품관')를 누르면 지금처럼 일정 시트가 열린다
+  await memo.click({ position: { x: 6, y: 8 } });
+  const a4Sheet = page.locator("dialog[open]");
+  assert.equal(await a4Sheet.locator("#item-title").inputValue(), LONG_TITLE);
+  await a4Sheet.getByRole("button", { name: "취소", exact: true }).click();
+  await a4Sheet.waitFor({ state: "detached" });
 
   // 긴 제목·메모도 화면 옆으로 넘치지 않는다(지도 화면에서는 일정 판이 따로 스크롤되므로 판도 본다)
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

@@ -275,6 +275,9 @@ html:has(.trip-view), body:has(.trip-view) { background: var(--card); }
   font-size: 13px; line-height: 19px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
+/* 링크가 든 메모는 다 보여 준다(잘린 줄의 링크는 누를 수 없으므로). 링크는 흰 바탕 5.8:1 파랑에 밑줄 */
+.tl-memo.has-link { display: block; overflow: visible; }
+.memo-link { color: #1C5FD4; text-decoration: underline; overflow-wrap: anywhere; }
 /* 완료: 회색 제목에 줄. 흰 바탕에서 #6b7584는 대비 4.6:1 */
 .tl-item.done .tl-title { color: var(--muted); text-decoration: line-through; }
 
