@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  distanceMeters, formatDistance, numberPins, GROUPS, GROUP_LABELS, GROUP_COLORS, categoryGroup, pickArea, pickCountry,
+  distanceMeters, formatDistance, numberPins, GROUPS, GROUP_LABELS, GROUP_COLORS, GROUP_SOFT, categoryGroup, pickArea, pickCountry,
   googlePlaceUrl, googleDirectionsUrl, searchBias, isStale, pinFromPlace, destFromPlace, dayMapView,
 } from "../js/route.js";
 
@@ -13,7 +13,7 @@ const pin = (name, at, placeId = `id-${name}`) => ({
   provider: "google", placeId, name, address: "", lat: at.lat, lng: at.lng,
   category: "", group: "etc", area: "", fetchedAt: "2026-12-10T00:00:00.000Z",
 });
-const item = (title, p = null) => ({ id: title, title, time: "", status: "planned", memo: "", place: p?.name ?? "", done: false, pin: p });
+const item = (title, p = null, category = "etc") => ({ id: title, title, time: "", category, memo: "", place: p?.name ?? "", done: false, pin: p });
 const trip = (days, dest = null) => ({ id: "t", name: "후쿠오카", start: "2026-12-14", end: "2026-12-16", region: "overseas", dest, days });
 
 test("distanceMeters: one degree of longitude on the equator is about 111 km, same point is 0", () => {
@@ -32,10 +32,19 @@ test("numberPins numbers only items with a pin, skipping the others", () => {
   assert.deepEqual(numberPins([]), []);
 });
 
-test("every group has a Korean label and a color", () => {
-  assert.deepEqual(GROUPS, ["sight", "food", "cafe", "shop", "stay", "transit", "etc"]);
-  assert.deepEqual(GROUPS.map((g) => GROUP_LABELS[g]), ["관광", "맛집", "카페", "쇼핑", "숙소", "교통", "기타"]);
-  assert.ok(GROUPS.every((g) => /^#[0-9a-f]{6}$/.test(GROUP_COLORS[g])));
+test("GROUPS are the 8 categories in sheet order with labels and colours", () => {
+  assert.deepEqual(GROUPS, ["sight", "food", "cafe", "bar", "shop", "stay", "transit", "etc"]);
+  assert.deepEqual(GROUPS.map((g) => GROUP_LABELS[g]), ["관광", "식사", "카페", "술", "쇼핑", "숙소", "이동", "기타"]);
+  assert.deepEqual(GROUPS.map((g) => GROUP_COLORS[g]), ["#6D3FD6", "#C0390B", "#8B5A2B", "#C2255C", "#0B7285", "#1C5FD4", "#495057", "#5F6B7A"]);
+  assert.deepEqual(GROUPS.map((g) => GROUP_SOFT[g]), ["#EFE9FF", "#FFEDE3", "#F6ECE2", "#FFE6EE", "#E0F4F7", "#E5EEFF", "#EDEFF2", "#F1F3F5"]);
+});
+
+test("categoryGroup puts bars, pubs and izakaya into bar, before food", () => {
+  for (const t of ["bar", "pub", "wine_bar", "cocktail_bar", "sports_bar", "night_club", "beer_hall", "beer_garden",
+    "brewpub", "japanese_izakaya_restaurant", "izakaya_restaurant"]) assert.equal(categoryGroup(t, []), "bar", t);
+  assert.equal(categoryGroup(undefined, ["point_of_interest", "bar", "restaurant"]), "bar");
+  assert.equal(categoryGroup("ramen_restaurant", []), "food");
+  assert.equal(categoryGroup("coffee_shop", []), "cafe");
 });
 
 test("categoryGroup looks at the primary type first, then the type list", () => {
@@ -84,6 +93,12 @@ test("dayMapView: the day's pins in order, else the destination, else every pin 
   // 여행지가 없는 빈 날: 다른 날의 핀이 모두 보이게(핀은 그리지 않는다)
   assert.deepEqual(dayMapView(t, "2026-12-15"), { fit: [{ lat: HAKATA.lat, lng: HAKATA.lng }, { lat: CANAL.lat, lng: CANAL.lng }] });
   assert.equal(dayMapView(trip({ "2026-12-14": { notice: "", items: [item("b")] } }), "2026-12-14"), null);
+});
+
+test("dayMapView colours each route point by the item's category, not the place group", () => {
+  const food = { ...pin("a", HAKATA), group: "food" };
+  const t = trip({ "2026-12-14": { notice: "", items: [item("a", food, "bar"), item("c", pin("c", CANAL), "shop")] } });
+  assert.deepEqual(dayMapView(t, "2026-12-14").route.map((p) => p.group), ["bar", "shop"]);
 });
 
 test("google links encode the name and keep the place id", () => {

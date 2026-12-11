@@ -27,7 +27,7 @@ test("toResult turns a Google place into the app's plain place", () => {
 
 test("toResult falls back when Google leaves fields out", () => {
   const sparse = { ...place, primaryTypeDisplayName: null, addressComponents: undefined, formattedAddress: undefined, primaryType: undefined };
-  assert.deepEqual(toResult(sparse), { ...toResult(place), category: "교통", area: "", address: "", country: "" });
+  assert.deepEqual(toResult(sparse), { ...toResult(place), category: "이동", area: "", address: "", country: "" });
   assert.equal(toResult({ ...place, displayName: null }).name, "");
 });
 

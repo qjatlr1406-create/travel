@@ -23,16 +23,26 @@ export function numberPins(items) {
   return items.map((item) => (item.pin ? ++n : null));
 }
 
-export const GROUPS = ["sight", "food", "cafe", "shop", "stay", "transit", "etc"];
-export const GROUP_LABELS = { sight: "관광", food: "맛집", cafe: "카페", shop: "쇼핑", stay: "숙소", transit: "교통", etc: "기타" };
+// 일정 카테고리 8개이자 구글 장소 묶음(같은 키). 순서는 일정 시트의 칸 순서(4×2)다.
+export const GROUPS = ["sight", "food", "cafe", "bar", "shop", "stay", "transit", "etc"];
+export const GROUP_LABELS = {
+  sight: "관광", food: "식사", cafe: "카페", bar: "술", shop: "쇼핑", stay: "숙소", transit: "이동", etc: "기타",
+};
+/** 진한 색: 아이콘·이름표 글자·지도 번호 바탕(흰 바탕·연한 색 위 4.5:1, 흰 글자와 4.5:1 이상) */
 export const GROUP_COLORS = {
-  sight: "#7c3aed", food: "#dc2626", cafe: "#b45309", shop: "#c026d3", stay: "#0369a1", transit: "#475569", etc: "#2f6fed",
+  sight: "#6D3FD6", food: "#C0390B", cafe: "#8B5A2B", bar: "#C2255C", shop: "#0B7285", stay: "#1C5FD4", transit: "#495057", etc: "#5F6B7A",
+};
+/** 연한 색: 아이콘 동그라미·이름표 바탕 */
+export const GROUP_SOFT = {
+  sight: "#EFE9FF", food: "#FFEDE3", cafe: "#F6ECE2", bar: "#FFE6EE", shop: "#E0F4F7", stay: "#E5EEFF", transit: "#EDEFF2", etc: "#F1F3F5",
 };
 
-// 순서가 중요하다: coffee_shop은 쇼핑(_shop)보다 카페를 먼저 본다.
+// 순서가 중요하다: coffee_shop은 쇼핑(_shop)보다 카페를, 이자카야(_restaurant)는 식사보다 술을 먼저 본다.
 const GROUP_RULES = [
   ["cafe", ["cafe", "coffee_shop", "bakery", "tea_house", "dessert_shop", "ice_cream_shop", "donut_shop", "juice_shop"], []],
-  ["food", ["restaurant", "food", "meal_takeaway", "meal_delivery", "bar", "pub"], ["_restaurant"]],
+  ["bar", ["bar", "pub", "wine_bar", "cocktail_bar", "sports_bar", "night_club", "beer_hall", "beer_garden", "brewpub",
+    "japanese_izakaya_restaurant", "izakaya_restaurant"], []],
+  ["food", ["restaurant", "food", "meal_takeaway", "meal_delivery"], ["_restaurant"]],
   ["stay", ["lodging", "hotel", "hostel", "japanese_inn", "guest_house", "resort_hotel", "motel", "bed_and_breakfast", "inn"], []],
   ["transit", ["airport", "ferry_terminal", "bus_stop", "taxi_stand"], ["_station"]],
   ["shop", ["shopping_mall", "department_store", "supermarket", "convenience_store", "market", "store"], ["_store", "_shop"]],
@@ -48,7 +58,7 @@ function groupOf(type) {
   return null;
 }
 
-/** 구글 장소 종류를 7개 묶음 중 하나로. 대표 종류를 먼저 보고, 없으면 종류 목록을 앞에서부터 본다. */
+/** 구글 장소 종류를 8개 묶음 중 하나로. 대표 종류를 먼저 보고, 없으면 종류 목록을 앞에서부터 본다. */
 export function categoryGroup(primaryType, types) {
   for (const type of [primaryType, ...(types ?? [])]) {
     const group = typeof type === "string" ? groupOf(type) : null;
@@ -137,7 +147,7 @@ export function dayMapView(trip, date) {
   const items = trip.days[date]?.items ?? [];
   const nums = numberPins(items);
   const route = items.flatMap((item, i) => (item.pin
-    ? [{ id: item.id, n: nums[i], lat: item.pin.lat, lng: item.pin.lng, group: item.pin.group }]
+    ? [{ id: item.id, n: nums[i], lat: item.pin.lat, lng: item.pin.lng, group: item.category }] // 번호 색은 일정의 카테고리 색
     : []));
   if (route.length) return { route };
   if (trip.dest) return { center: { lat: trip.dest.lat, lng: trip.dest.lng } };
