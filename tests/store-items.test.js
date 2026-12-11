@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   emptyState, createTrip, getTrip, addItem, updateItem, deleteItem, moveItem,
-  toggleDone, setNotice, defaultDay, STATUS_LABELS,
+  toggleDone, setNotice, defaultDay, STATUS_LABELS, moveItemToDay, reorderItem, setPin,
 } from "../js/store.js";
 
 const DAY = "2026-12-21";
@@ -78,4 +78,50 @@ test("defaultDay is today during the trip, otherwise the first day", () => {
   const trip = { start: "2026-12-20", end: "2026-12-23" };
   assert.equal(defaultDay(trip, "2026-12-22"), "2026-12-22");
   assert.equal(defaultDay(trip, "2026-12-10"), "2026-12-20");
+});
+
+// ---- 2차 2단계: 다른 날로 옮기기, 끌어 놓을 자리 ----
+const NEXT_DAY = "2026-12-22";
+const PIN = {
+  provider: "google", placeId: "p1", name: "하카타역", lat: 33.59, lng: 130.42,
+  fetchedAt: "2026-12-11T00:00:00.000Z", address: "", category: "기차역", group: "transit", area: "하카타구",
+};
+const titlesOn = (state, tripId, date) => getTrip(state, tripId).days[date].items.map((i) => i.title);
+
+test("moveItemToDay moves to the end of the other day and keeps id, pin, memo and done", () => {
+  let { state, tripId, ids } = setup();
+  state = addItem(state, tripId, NEXT_DAY, { title: "D" }).state;
+  state = setPin(state, tripId, DAY, ids[0], PIN);
+  state = updateItem(state, tripId, DAY, ids[0], { memo: "표 사기", status: "confirmed" });
+  state = toggleDone(state, tripId, DAY, ids[0]);
+  const before = getTrip(state, tripId).days[DAY].items[0];
+
+  const next = moveItemToDay(state, tripId, DAY, ids[0], NEXT_DAY);
+  assert.deepEqual(titlesOn(next, tripId, DAY), ["B", "C"]);
+  assert.deepEqual(titlesOn(next, tripId, NEXT_DAY), ["D", "A"]);
+  assert.deepEqual(getTrip(next, tripId).days[NEXT_DAY].items[1], before);
+  assert.deepEqual(titlesOn(state, tripId, DAY), ["A", "B", "C"], "받은 상태는 그대로");
+});
+
+test("moveItemToDay returns the same state for the same day, a missing day or a missing item", () => {
+  const { state, tripId, ids } = setup();
+  assert.equal(moveItemToDay(state, tripId, DAY, ids[0], DAY), state);
+  assert.equal(moveItemToDay(state, tripId, DAY, ids[0], "2027-01-01"), state);
+  assert.equal(moveItemToDay(state, tripId, DAY, "nope", NEXT_DAY), state);
+  assert.equal(moveItemToDay(state, "no-trip", DAY, ids[0], NEXT_DAY), state);
+});
+
+test("reorderItem puts the item at the index it has after the move, clamped to the list", () => {
+  const { state, tripId, ids } = setup();
+  assert.deepEqual(titles(reorderItem(state, tripId, DAY, ids[0], 2), tripId), ["B", "C", "A"]);
+  assert.deepEqual(titles(reorderItem(state, tripId, DAY, ids[2], 0), tripId), ["C", "A", "B"]);
+  assert.deepEqual(titles(reorderItem(state, tripId, DAY, ids[1], 99), tripId), ["A", "C", "B"]);
+  assert.deepEqual(titles(reorderItem(state, tripId, DAY, ids[1], -5), tripId), ["B", "A", "C"]);
+  assert.deepEqual(titles(state, tripId), ["A", "B", "C"], "받은 상태는 그대로");
+});
+
+test("reorderItem returns the same state when the place does not change or the item is missing", () => {
+  const { state, tripId, ids } = setup();
+  assert.equal(reorderItem(state, tripId, DAY, ids[1], 1), state);
+  assert.equal(reorderItem(state, tripId, DAY, "nope", 0), state);
 });

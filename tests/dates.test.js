@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { todayStr, tripDates, formatDayLabel, formatRange, formatRangeDot, formatDayDot } from "../js/dates.js";
+import {
+  todayStr, tripDates, formatDayLabel, formatRange, formatRangeDot, formatDayDot,
+  formatShortDay, formatPeriod, nightsLabel, tripCountdown, formatLongDay, monthCells, nextRange,
+} from "../js/dates.js";
 
 test("todayStr uses local (Seoul) date, not UTC, early in the morning", () => {
   assert.equal(todayStr(new Date("2026-12-19T16:30:00Z")), "2026-12-20");
@@ -42,4 +45,90 @@ test("formatRangeDot shows the year once, and again only when it changes", () =>
 test("formatDayDot is month.day with the weekday", () => {
   assert.equal(formatDayDot("2026-12-14"), "12.14 (월)");
   assert.equal(formatDayDot("2027-01-02"), "01.02 (토)");
+});
+
+// ---- 2차 2단계: 새 모양의 날짜 글자와 기간 규칙 ----
+const TODAY = "2026-12-11";
+
+test("formatShortDay: '12.14(월)', no leading zeros", () => {
+  assert.equal(formatShortDay("2026-12-14"), "12.14(월)");
+  assert.equal(formatShortDay("2027-01-09"), "1.9(토)");
+});
+
+test("formatPeriod: this year without year, en dash between", () => {
+  assert.equal(formatPeriod("2026-12-14", "2026-12-16", TODAY), "12.14(월) – 12.16(수)");
+});
+
+test("formatPeriod: start in another year gets the year in front", () => {
+  assert.equal(formatPeriod("2027-01-09", "2027-01-10", TODAY), "2027.1.9(토) – 1.10(일)");
+});
+
+test("formatPeriod: end year differs from start year, end gets the year", () => {
+  assert.equal(formatPeriod("2026-12-30", "2027-01-02", TODAY), "12.30(수) – 2027.1.2(토)");
+});
+
+test("formatPeriod: one-day trip shows one date", () => {
+  assert.equal(formatPeriod("2026-12-14", "2026-12-14", TODAY), "12.14(월)");
+});
+
+test("nightsLabel: nights and days, one day is 당일치기", () => {
+  assert.equal(nightsLabel("2026-12-14", "2026-12-16"), "2박 3일");
+  assert.equal(nightsLabel("2026-12-14", "2026-12-14"), "당일치기");
+  assert.equal(nightsLabel("2026-12-30", "2027-01-02"), "3박 4일");
+});
+
+test("tripCountdown: before, first day, last day, after", () => {
+  const trip = { start: "2026-12-14", end: "2026-12-16" };
+  assert.deepEqual(tripCountdown(trip, "2026-12-11"), { kind: "before", days: 3 });
+  assert.deepEqual(tripCountdown(trip, "2026-12-13"), { kind: "before", days: 1 });
+  assert.deepEqual(tripCountdown(trip, "2026-12-14"), { kind: "during", dayNo: 1 });
+  assert.deepEqual(tripCountdown(trip, "2026-12-16"), { kind: "during", dayNo: 3 });
+  assert.deepEqual(tripCountdown(trip, "2026-12-17"), { kind: "after" });
+});
+
+test("formatLongDay: '12월 11일 (금)'", () => {
+  assert.equal(formatLongDay("2026-12-11"), "12월 11일 (금)");
+});
+
+test("monthCells: month starting on Sunday has no blanks", () => {
+  const cells = monthCells(2026, 11);
+  assert.equal(cells.length, 30);
+  assert.equal(cells[0], "2026-11-01");
+  assert.equal(cells.at(-1), "2026-11-30");
+});
+
+test("monthCells: month starting on Saturday has six blanks", () => {
+  const cells = monthCells(2026, 8);
+  assert.deepEqual(cells.slice(0, 6), [null, null, null, null, null, null]);
+  assert.equal(cells[6], "2026-08-01");
+  assert.equal(cells.length, 6 + 31);
+});
+
+test("monthCells: February, normal and leap year", () => {
+  const feb = monthCells(2027, 2);
+  assert.equal(feb[0], null);
+  assert.equal(feb[1], "2027-02-01");
+  assert.equal(feb.filter(Boolean).length, 28);
+  assert.equal(feb.at(-1), "2027-02-28");
+  assert.equal(monthCells(2028, 2).filter(Boolean).length, 29);
+});
+
+test("nextRange: first tap sets the start", () => {
+  assert.deepEqual(nextRange({ start: null, end: null }, "2026-12-14"), { start: "2026-12-14", end: null });
+});
+
+test("nextRange: later date sets the end", () => {
+  assert.deepEqual(nextRange({ start: "2026-12-14", end: null }, "2026-12-16"), { start: "2026-12-14", end: "2026-12-16" });
+});
+
+test("nextRange: earlier date moves the start", () => {
+  assert.deepEqual(nextRange({ start: "2026-12-14", end: null }, "2026-12-10"), { start: "2026-12-10", end: null });
+});
+
+test("nextRange: same date twice is a one-day trip", () => {
+  assert.deepEqual(nextRange({ start: "2026-12-14", end: null }, "2026-12-14"), { start: "2026-12-14", end: "2026-12-14" });
+});
+
+test("nextRange: tapping after a full range starts over", () => {
+  assert.deepEqual(nextRange({ start: "2026-12-14", end: "2026-12-16" }, "2026-12-20"), { start: "2026-12-20", end: null });
 });

@@ -36,7 +36,9 @@ const destFor = (region, dest, current = null) => (region !== "overseas" ? null 
 
 export function createTrip(state, { name, start, end, region, dest }) {
   const next = clone(state);
-  const trip = { id: newId(), name: name.trim(), start, end, region, dest: destFor(region, dest), days: daysFor(start, end) };
+  const trip = {
+    id: newId(), name: name.trim(), start, end, region, dest: destFor(region, dest), checklist: [], days: daysFor(start, end),
+  };
   next.trips.push(trip);
   return { state: next, trip: structuredClone(trip) };
 }
@@ -128,6 +130,27 @@ export function moveItem(state, tripId, date, itemId, dir) {
   });
 }
 
+/** 일정을 다른 날 목록의 맨 끝으로 옮긴다(내용과 id는 그대로). 바뀔 것이 없으면 받은 상태를 그대로 돌려준다 */
+export function moveItemToDay(state, tripId, fromDate, itemId, toDate) {
+  const days = getTrip(state, tripId)?.days;
+  if (!days?.[fromDate] || !days[toDate] || fromDate === toDate) return state;
+  if (!days[fromDate].items.some((i) => i.id === itemId)) return state;
+  const next = clone(state);
+  const nextDays = getTrip(next, tripId).days;
+  const from = nextDays[fromDate].items;
+  nextDays[toDate].items.push(...from.splice(from.findIndex((i) => i.id === itemId), 1));
+  return next;
+}
+
+/** 같은 날 안에서 일정을 toIndex 자리(옮긴 뒤의 자리)로 옮긴다. 범위 밖은 맨 앞·맨 끝. 그대로면 받은 상태 */
+export function reorderItem(state, tripId, date, itemId, toIndex) {
+  const items = getTrip(state, tripId)?.days[date]?.items ?? [];
+  const from = items.findIndex((i) => i.id === itemId);
+  const to = Math.min(Math.max(toIndex, 0), items.length - 1);
+  if (from < 0 || to === from) return state;
+  return withItems(state, tripId, date, (list) => list.splice(to, 0, ...list.splice(from, 1)));
+}
+
 export function toggleDone(state, tripId, date, itemId) {
   return withItems(state, tripId, date, (items) => {
     const item = items.find((i) => i.id === itemId);
@@ -148,6 +171,46 @@ export function clearPin(state, tripId, date, itemId) {
   return withItems(state, tripId, date, (items) => {
     const item = items.find((i) => i.id === itemId);
     if (item) Object.assign(item, { pin: null, place: "" });
+  });
+}
+
+// ---- 체크리스트(여행마다 살 것·챙길 것) ----
+/** 바꿀 여행의 체크리스트를 새 상태에서 찾아 fn에 넘긴다 */
+function withChecklist(state, tripId, fn) {
+  const next = clone(state);
+  const trip = getTrip(next, tripId);
+  if (trip) fn((trip.checklist ??= []));
+  return next;
+}
+
+/** 맨 끝에 붙인다. 빈 글자면 받은 상태를 그대로 돌려준다 */
+export function addCheck(state, tripId, text) {
+  const t = text.trim();
+  if (!t) return state;
+  return withChecklist(state, tripId, (list) => list.push({ id: newId(), text: t, done: false }));
+}
+
+export function toggleCheck(state, tripId, checkId) {
+  return withChecklist(state, tripId, (list) => {
+    const check = list.find((c) => c.id === checkId);
+    if (check) check.done = !check.done;
+  });
+}
+
+/** 글자를 바꾼다. 빈 글자면 받은 상태를 그대로 돌려준다 */
+export function updateCheck(state, tripId, checkId, text) {
+  const t = text.trim();
+  if (!t) return state;
+  return withChecklist(state, tripId, (list) => {
+    const check = list.find((c) => c.id === checkId);
+    if (check) check.text = t;
+  });
+}
+
+export function deleteCheck(state, tripId, checkId) {
+  return withChecklist(state, tripId, (list) => {
+    const i = list.findIndex((c) => c.id === checkId);
+    if (i >= 0) list.splice(i, 1);
   });
 }
 
@@ -251,6 +314,14 @@ function normalizeItem(item) {
   return { ...ITEM_DEFAULTS, ...item, pin: normalizePin(item.pin) };
 }
 
+/** 체크리스트: 목록이 아니면 빈 목록, 글자가 없는 항목은 버리고, id가 없으면 만든다 */
+function normalizeChecklist(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((c) => isObj(c) && isStr(c.text) && c.text.trim())
+    .map((c) => ({ id: isStr(c.id) && c.id ? c.id : newId(), text: c.text, done: c.done === true }));
+}
+
 /** 여행 하나를 검사하고, 기간 안의 모든 날짜 칸이 있도록 채운다. 틀리면 null */
 function normalizeTrip(trip) {
   if (!isObj(trip) || !isStr(trip.id) || !isStr(trip.name) || !REGIONS.includes(trip.region)) return null;
@@ -263,7 +334,7 @@ function normalizeTrip(trip) {
     if (items.includes(null)) return null;
     days[date] = { notice: day.notice, items };
   }
-  return { ...trip, dest: normalizeDest(trip.dest), days };
+  return { ...trip, dest: normalizeDest(trip.dest), checklist: normalizeChecklist(trip.checklist), days };
 }
 
 /** 백업 파일(또는 저장된 내용)을 상태로 바꾼다. 형식이 틀리면 Error를 던진다. */

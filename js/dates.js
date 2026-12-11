@@ -58,3 +58,58 @@ export function formatDayDot(date) {
   const d = new Date(parse(date));
   return `${dot(date.slice(5))} (${WEEKDAYS[d.getUTCDay()]})`;
 }
+
+// ---- 2차 2단계: 새 모양의 날짜 글자 ----
+const parts = (date) => date.split("-").map(Number);
+const weekday = (date) => WEEKDAYS[new Date(parse(date)).getUTCDay()];
+const daysBetween = (from, to) => Math.round((parse(to) - parse(from)) / DAY_MS);
+
+/** "12.14(월)", 앞자리 0 없이 */
+export function formatShortDay(date) {
+  const [, m, d] = parts(date);
+  return `${m}.${d}(${weekday(date)})`;
+}
+
+/** "12.14(월) – 12.16(수)". 시작이 올해가 아니면 앞에, 끝 해가 다르면 끝에도 해를 붙인다. 하루면 날짜 하나 */
+export function formatPeriod(start, end, today) {
+  const startText = year(start) === year(today) ? formatShortDay(start) : `${year(start)}.${formatShortDay(start)}`;
+  if (start === end) return startText;
+  const endText = year(end) === year(start) ? formatShortDay(end) : `${year(end)}.${formatShortDay(end)}`;
+  return `${startText} – ${endText}`;
+}
+
+/** "2박 3일", 하루면 "당일치기" */
+export function nightsLabel(start, end) {
+  const nights = daysBetween(start, end);
+  return nights === 0 ? "당일치기" : `${nights}박 ${nights + 1}일`;
+}
+
+/** 떠나기 전 {before, days}, 여행 중 {during, dayNo(첫날 1)}, 끝난 뒤 {after} */
+export function tripCountdown(trip, today) {
+  if (today < trip.start) return { kind: "before", days: daysBetween(today, trip.start) };
+  if (today <= trip.end) return { kind: "during", dayNo: daysBetween(trip.start, today) + 1 };
+  return { kind: "after" };
+}
+
+/** "12월 11일 (금)" */
+export function formatLongDay(date) {
+  const [, m, d] = parts(date);
+  return `${m}월 ${d}일 (${weekday(date)})`;
+}
+
+/** 달력 칸: 일요일부터 시작하도록 앞쪽 빈칸(null)과 그달 날짜들. month는 1~12 */
+export function monthCells(y, month) {
+  const first = `${y}-${pad(month)}-01`;
+  const blanks = new Date(parse(first)).getUTCDay();
+  const count = new Date(Date.UTC(y, month, 0)).getUTCDate();
+  return [
+    ...Array(blanks).fill(null),
+    ...Array.from({ length: count }, (_, i) => `${y}-${pad(month)}-${pad(i + 1)}`),
+  ];
+}
+
+/** 달력에서 날짜를 누를 때마다 바뀌는 기간: 시작 → 끝, 시작보다 앞이면 시작을 바꾸고, 다 고른 뒤 누르면 새 시작 */
+export function nextRange({ start, end }, date) {
+  if (!start || end || date < start) return { start: date, end: null };
+  return { start, end: date };
+}
