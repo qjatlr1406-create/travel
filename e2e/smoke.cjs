@@ -46,7 +46,9 @@ async function listAndTripForm(page, tag) {
   await card.waitFor();
   const cardText = await card.innerText();
   assert.match(cardText, /국내/);
-  assert.match(cardText, /2027\/2\/14 ~ 2\/15/);
+  assert.equal(await card.locator(".trip-period").innerText(), "2027.2.14(일) – 2.15(월) · 1박 2일");
+  assert.match(await card.locator(".hero-count").innerText(), /^D-\d+$/);
+  assert.match(await page.locator(".today-line").innerText(), /^\d{1,2}월 \d{1,2}일 \([일월화수목금토]\)$/);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-list.png`) });
 
   // 해시 없이 다시 열면 마지막으로 본 여행이 열린다
@@ -175,7 +177,7 @@ async function schedule(page, tag) {
 }
 
 // ---- 백업 ----
-const tripNames = (page) => page.locator(".trip-card .trip-card-title > span:first-child").allInnerTexts();
+const tripNames = (page) => page.locator(".trip-card .trip-name").allInnerTexts();
 
 async function backupRestore(page, context, tag) {
   // 백업 내보내기
@@ -220,6 +222,7 @@ async function offlineApp(page, context, tag) {
   await seed(context, fukuokaTrip());
   await page.goto(BASE);
   await page.locator(".trip-card", { hasText: "후쿠오카 여행" }).waitFor();
+  assert.match(await page.locator(".trip-card", { hasText: "후쿠오카 여행" }).innerText(), /D-\d+|여행 중|다녀옴/);
 
   // 홈 화면에 추가할 때 쓰는 매니페스트와 아이콘
   const manifest = await (await page.request.get(new URL("manifest.webmanifest", BASE).href)).json();
@@ -832,6 +835,70 @@ async function tripDestination(page, context, tag) {
   assert.equal(t3.name, "후쿠오카 지도 2");
 }
 
+// ---- 여행 목록: 가까운 여행 큰 카드, 남은 날, 지난 여행 ----
+// 오늘에서 n일 떨어진 날짜(브라우저와 같은 이 컴퓨터의 날짜 기준)
+function dayFromToday(n) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function listTrips(heroStart) {
+  const trip = (id, name, start, end, region, extra = {}) =>
+    ({ id, name, start, end, region, dest: null, checklist: [], days: {}, ...extra });
+  return {
+    version: 2,
+    lastTripId: null,
+    trips: [
+      trip("p1", "오사카 가족여행", dayFromToday(-60), dayFromToday(-58), "overseas"),
+      trip("n1", "부산 주말", dayFromToday(29), dayFromToday(30), "domestic"),
+      trip("h1", "후쿠오카 여행", dayFromToday(heroStart), dayFromToday(heroStart + 2), "overseas", {
+        dest: { provider: "google", ...FUKUOKA_CITY, country: "일본", fetchedAt: new Date().toISOString() },
+      }),
+    ],
+  };
+}
+
+const PERIOD = (nights) => new RegExp(`^(\\d{4}\\.)?\\d{1,2}\\.\\d{1,2}\\([일월화수목금토]\\) – (\\d{4}\\.)?\\d{1,2}\\.\\d{1,2}\\([일월화수목금토]\\) · ${nights}$`);
+
+async function tripList(page, context, tag) {
+  await seed(context, listTrips(3));
+  await page.goto(BASE + "#/");
+  const hero = page.locator(".trip-card.hero");
+  await hero.waitFor();
+  assert.deepEqual(await page.locator("h2.group").allInnerTexts(), ["다가오는 여행", "지난 여행"]);
+  assert.deepEqual(await tripNames(page), ["후쿠오카 여행", "부산 주말", "오사카 가족여행"]);
+
+  // 가장 가까운 여행: 큰 카드에 D-3, 떠나기까지 3일, 기간 · 2박 3일, 여행지
+  assert.equal(await hero.locator(".trip-name").innerText(), "후쿠오카 여행");
+  assert.equal(await hero.locator(".hero-count").innerText(), "D-3");
+  assert.equal(await hero.locator(".hero-sub").innerText(), "떠나기까지 3일");
+  assert.match(await hero.locator(".trip-period").innerText(), PERIOD("2박 3일"));
+  assert.equal(await hero.locator(".trip-dest").innerText(), "후쿠오카시 · 일본");
+  assert.match(await hero.locator(".hero-band").getAttribute("class"), /\bhero-overseas\b/);
+
+  // 나머지 다가오는 여행은 작은 카드에 D-29, 지난 여행은 '다녀옴'
+  const next = page.locator(".trip-card.row", { hasText: "부산 주말" });
+  assert.equal(await next.locator(".trip-chip").innerText(), "D-29");
+  assert.match(await next.locator(".trip-period").innerText(), PERIOD("1박 2일"));
+  assert.match(await next.innerText(), /국내/);
+  const past = page.locator(".trip-card.row", { hasText: "오사카 가족여행" });
+  assert.match(await past.getAttribute("class"), /\bpast\b/);
+  assert.equal(await past.locator(".trip-chip").innerText(), "다녀옴");
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(overflow <= 0, `가로로 ${overflow}px 넘침`);
+  await assertTapTargets(page, ".trip-card, .list-top a, .bottom-actions button");
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-list-new.png`) });
+
+  // 여행 중이면 큰 카드에 '여행 중'과 'N일째'
+  await page.evaluate((json) => localStorage.setItem("travel-app:v1", json), JSON.stringify(listTrips(-1)));
+  await page.reload();
+  await hero.waitFor();
+  assert.equal(await hero.locator(".hero-count").innerText(), "여행 중");
+  assert.equal(await hero.locator(".hero-sub").innerText(), "2일째");
+}
+
 async function mainFlow(page, context, tag) {
   await listAndTripForm(page, tag);
   await schedule(page, tag);
@@ -840,6 +907,7 @@ async function mainFlow(page, context, tag) {
 
 const SCENARIOS = [
   ["기본 흐름", mainFlow],
+  ["여행 목록", tripList],
   ["해외 여행 일정", overseasTimeline, { fakeMaps: true }],
   ["지도", mapPanel, { fakeMaps: true }],
   ["지도가 없을 때", mapFallbacks, { fakeMaps: true }],

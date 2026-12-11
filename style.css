@@ -65,17 +65,64 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .group { font-size: 14px; color: var(--muted); margin: 20px 4px 8px; font-weight: 600; }
 .empty { color: var(--muted); text-align: center; padding: 48px 0 16px; }
 
-.trip-card {
-  display: block; background: var(--card); border-radius: var(--radius);
-  padding: 14px 16px; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(20, 30, 50, .06);
+/* ---- 여행 목록 ---- */
+.list-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 22px 4px 6px; }
+.today-line { font-size: 14px; color: var(--muted); font-weight: 500; }
+.list-top h1 { margin: 2px 0 0; font-size: 28px; font-weight: 800; }
+.pill-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 16px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--primary-text);
+  font-size: 15px; font-weight: 700;
 }
-.trip-card-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; }
-.trip-card-sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
-.ongoing { color: var(--domestic); font-weight: 700; }
+.list-view .group { margin: 18px 6px 10px; }
+.trip-card {
+  display: block; background: var(--card); border-radius: 18px; margin-bottom: 12px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .06);
+}
+.trip-card.hero { border-radius: 22px; overflow: hidden; box-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 6px 20px rgba(16, 24, 40, .07); }
+.hero-band {
+  position: relative; height: 128px; padding: 18px 20px; display: flex; flex-direction: column;
+  justify-content: space-between; align-items: flex-start; color: #fff;
+}
+.hero-overseas { background: var(--overseas); }
+.hero-domestic { background: var(--domestic); }
+.hero-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hero-vehicle { position: absolute; right: 26px; top: 20px; opacity: .8; transform: rotate(45deg); }
+.hero-domestic .hero-vehicle { transform: none; }
+.hero-badge {
+  position: relative; background: #fff; color: var(--primary-text); font-size: 13px; font-weight: 800;
+  border-radius: 999px; padding: 3px 10px;
+}
+.hero-domestic .hero-badge { color: var(--domestic-text); }
+.hero-when { position: relative; }
+.hero-count { font-size: 40px; font-weight: 800; line-height: 44px; letter-spacing: -0.02em; }
+.hero-sub { font-size: 14px; font-weight: 500; }
+.hero-body { padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 6px; }
+.hero-body .trip-name { font-size: 21px; font-weight: 800; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.trip-period, .trip-dest { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--label); min-width: 0; }
+.trip-period svg, .trip-dest svg { flex: none; color: var(--muted); }
+.trip-card.row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; }
+.trip-icon { flex: none; width: 48px; height: 48px; border-radius: 14px; display: flex; align-items: center; justify-content: center; }
+.trip-icon-domestic { background: #e3f5ec; color: var(--domestic-text); }
+.trip-icon-overseas { background: var(--primary-soft); color: var(--primary-text); }
+.trip-text { flex: 1; min-width: 0; }
+.trip-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.trip-card.row .trip-name { min-width: 0; font-size: 17px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trip-card.row .trip-period { color: var(--muted); margin-top: 2px; }
+.trip-chip {
+  flex: none; background: #f1f3f6; color: var(--label); font-size: 13px; font-weight: 800;
+  border-radius: 999px; padding: 5px 10px;
+}
+.chip-during { background: var(--primary-soft); color: var(--primary-text); }
+.chip-after { background: none; color: var(--muted); font-weight: 700; padding: 5px 0; }
+.trip-card.past { box-shadow: none; }
+.trip-card.past .trip-icon { background: #eef0f4; color: var(--muted); }
+.trip-card.past .trip-name { color: var(--label); }
+.new-trip { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 56px; box-shadow: 0 6px 16px rgba(59, 91, 253, .3); }
 
-.badge { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; color: #fff; }
-.badge-domestic { background: var(--domestic); }
-.badge-overseas { background: var(--overseas); }
+.badge { flex: none; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+.badge-domestic { background: #e3f5ec; color: var(--domestic-text); }
+.badge-overseas { background: var(--primary-soft); color: var(--primary-text); }
 
 .btn {
   min-height: 52px; padding: 0 18px; border-radius: 16px; border: 0;

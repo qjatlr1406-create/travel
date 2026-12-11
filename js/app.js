@@ -1,8 +1,10 @@
 // 화면 그리기와 이벤트. 데이터 계산은 store.js, 저장은 storage.js가 맡는다.
-import { todayStr, formatRange, formatDayLabel, formatRangeDot, formatDayDot } from "./dates.js";
+import {
+  todayStr, formatDayLabel, formatRangeDot, formatDayDot, formatPeriod, nightsLabel, tripCountdown, formatLongDay,
+} from "./dates.js";
 import {
   getTrip, validateTrip, createTrip, updateTrip, daysLostByPeriodChange, deleteTrip,
-  setLastTrip, sortTrips, isOngoing, defaultDay, STATUS_LABELS,
+  setLastTrip, sortTrips, defaultDay, STATUS_LABELS,
   addItem, updateItem, deleteItem, moveItem, toggleDone, setNotice, mapUrl, mapLabel,
   exportJson, importJson, backupFileName, stalePins, setPin, setDest,
 } from "./store.js";
@@ -85,29 +87,81 @@ function render({ resetScroll = false } = {}) {
 }
 
 // ---- 여행 목록 ----
-function tripCard(trip, today) {
-  return h("a", { class: "trip-card", href: `#/trip/${trip.id}` },
-    h("div", { class: "trip-card-title" }, h("span", {}, trip.name), regionBadge(trip.region)),
-    h("div", { class: "trip-card-sub" },
-      formatRange(trip.start, trip.end, today),
-      isOngoing(trip, today) && h("span", { class: "ongoing" }, " · 여행 중")),
-  );
+const tripIcon = (region) => (region === "domestic" ? "car" : "plane");
+
+/** "12.14(월) – 12.16(수) · 2박 3일" */
+const periodText = (trip, today) => `${formatPeriod(trip.start, trip.end, today)} · ${nightsLabel(trip.start, trip.end)}`;
+
+/** 큰 카드 띠의 장식: 점선 길과 비행기(국내는 자동차) */
+function heroArt(region) {
+  const ns = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs) => {
+    const node = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    return node;
+  };
+  const art = el("svg", { class: "hero-art", viewBox: "0 0 390 128", preserveAspectRatio: "xMaxYMid slice", "aria-hidden": "true", focusable: "false" });
+  art.append(
+    el("path", {
+      d: "M150 112 C 210 30, 280 22, 334 46", fill: "none", stroke: "#fff", "stroke-opacity": 0.4,
+      "stroke-width": 2.5, "stroke-dasharray": "1 9", "stroke-linecap": "round",
+    }),
+    el("circle", { cx: 150, cy: 112, r: 5, fill: "#fff", "fill-opacity": 0.45 }));
+  const vehicle = icon(tripIcon(region), 30);
+  vehicle.classList.add("hero-vehicle");
+  return [art, vehicle];
+}
+
+/** 다가오는 여행(진행 중 포함) 중 첫째: 띠에 남은 날, 아래에 이름·기간·여행지 */
+function heroCard(trip, today) {
+  const left = tripCountdown(trip, today);
+  const [count, sub] = left.kind === "during" ? ["여행 중", `${left.dayNo}일째`] : [`D-${left.days}`, `떠나기까지 ${left.days}일`];
+  const dest = trip.region === "overseas" && trip.dest ? [trip.dest.name, trip.dest.country].filter(Boolean).join(" · ") : "";
+  return h("a", { class: "trip-card hero", href: `#/trip/${trip.id}` },
+    h("div", { class: `hero-band hero-${trip.region}` },
+      heroArt(trip.region),
+      h("span", { class: "hero-badge" }, trip.region === "domestic" ? "국내" : "해외"),
+      h("div", { class: "hero-when" },
+        h("div", { class: "hero-count" }, count),
+        h("div", { class: "hero-sub" }, sub))),
+    h("div", { class: "hero-body" },
+      h("div", { class: "trip-name" }, trip.name),
+      h("div", { class: "trip-period" }, icon("calendar", 16), h("span", {}, periodText(trip, today))),
+      dest && h("div", { class: "trip-dest" }, icon("pin", 16), h("span", {}, dest))));
+}
+
+/** 나머지 여행: 작은 카드, 오른쪽에 D-29 / 여행 중 / 다녀옴 */
+function tripRow(trip, today) {
+  const left = tripCountdown(trip, today);
+  const chip = left.kind === "before" ? `D-${left.days}` : left.kind === "during" ? "여행 중" : "다녀옴";
+  const past = left.kind === "after";
+  return h("a", { class: `trip-card row${past ? " past" : ""}`, href: `#/trip/${trip.id}` },
+    h("span", { class: `trip-icon trip-icon-${trip.region}` }, icon(tripIcon(trip.region), 24)),
+    h("div", { class: "trip-text" },
+      h("div", { class: "trip-title-line" }, h("span", { class: "trip-name" }, trip.name), !past && regionBadge(trip.region)),
+      h("div", { class: "trip-period" }, h("span", {}, periodText(trip, today)))),
+    h("span", { class: `trip-chip chip-${left.kind}` }, chip));
 }
 
 function listView() {
   const today = todayStr();
   const { upcoming, past } = sortTrips(state.trips, today);
-  return h("section", { class: "view" },
-    h("header", { class: "topbar" },
-      h("h1", {}, "내 여행"),
-      h("a", { class: "text-btn", href: "#/backup" }, "백업")),
+  const [first, ...rest] = upcoming;
+  return h("section", { class: "view list-view" },
+    h("header", { class: "list-top" },
+      h("div", {},
+        h("div", { class: "today-line" }, formatLongDay(today)),
+        h("h1", {}, "내 여행")),
+      h("a", { class: "pill-btn", href: "#/backup" }, icon("download", 18), "백업")),
     state.trips.length === 0 && h("p", { class: "empty" }, "아직 여행이 없어요. 새 여행을 만들어 보세요."),
     upcoming.length > 0 && h("h2", { class: "group" }, "다가오는 여행"),
-    upcoming.map((t) => tripCard(t, today)),
+    first && heroCard(first, today),
+    rest.map((t) => tripRow(t, today)),
     past.length > 0 && h("h2", { class: "group" }, "지난 여행"),
-    past.map((t) => tripCard(t, today)),
+    past.map((t) => tripRow(t, today)),
     h("div", { class: "bottom-actions" },
-      h("button", { class: "btn btn-primary", type: "button", onClick: () => (location.hash = "#/new") }, "+ 새 여행"),
+      h("button", { class: "btn btn-primary new-trip", type: "button", onClick: () => (location.hash = "#/new") },
+        icon("plus", 20), "새 여행"),
     ),
   );
 }
