@@ -1,6 +1,6 @@
 // 앱 파일을 폰에 보관해서 데이터 없이도 열리게 한다.
 // 앱을 고쳐서 다시 올릴 때마다 CACHE_VERSION을 올려야 폰에 새 버전이 들어간다.
-const CACHE_VERSION = "v4";
+const CACHE_VERSION = "v5";
 const CACHE = `travel-${CACHE_VERSION}`;
 const FILES = [
   "./",
@@ -35,8 +35,9 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
+    // 규칙 R5: 이름이 정확히 travel-v<숫자>인 것만 지운다. travel-diary 같은 다른 앱 보관함은 건드리지 않는다.
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("travel-") && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => /^travel-v\d+$/.test(k) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
