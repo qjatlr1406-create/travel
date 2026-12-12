@@ -1,7 +1,7 @@
 # 여행 앱 규칙
 
 ## 이 앱
-- **여행**: 날짜별 여행 일정을 폰에서 보는 앱. 주소는 `https://qjatlr1406-create.github.io/travel/`.
+- **여행**: 날짜별 여행 일정을 폰에서 보는 앱. 주소는 `https://qjatlr1406-create.github.io/travel/`. 홈 화면에 보이는 이름은 '루트온'이지만, 앱 이름(저장소·주소 폴더)은 `travel` 그대로다.
 - **저장 키 앞머리** `travel-app:`(`travel-app:v1`, `travel-app:corrupt`). 예전부터 써 온 것이라 바꾸지 않는다. 바꾸면 폰에 저장된 일정을 옮겨야 한다.
 - **캐시 이름** `travel-v<n>`.
 - 여행 앱에는 기록 전체 지우기 기능이 없다. 그래서 R7의 '기록 지우기' 단계는 코드 검사(`tests/rules.test.js`의 R3·R4)가 맡는다.
@@ -37,7 +37,7 @@
 | 가타카나 | `/katakana/` | `katakana:` | `katakana-v<n>` |
 
 ## 고쳐 올릴 때
-- `sw.js`의 `CACHE_VERSION`을 올린다(`v5` → `v6` …). 새 파일은 `FILES`에 넣는다.
+- `sw.js`의 `CACHE_VERSION`을 올린다(`v7` → `v8` …). 새 파일은 `FILES`에 넣는다.
 - 저장소는 `js/storage.js`에서만 쓴다.
 - 검사 네 개를 돌린다.
   ```bash
