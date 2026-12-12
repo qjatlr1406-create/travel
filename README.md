@@ -62,9 +62,13 @@
 - 아이폰은 오래 열지 않은 사이트의 저장 내용을 지울 수 있습니다. 꼭 홈 화면에 추가해서 쓰세요.
 - 여행 전에 목록 화면 **백업** → **내보내기**로 파일을 저장해 두세요. 폰을 바꿨을 때도 이 파일을 **가져오기** 하면 됩니다.
 
+## 다른 앱과 같이 쓸 때
+
+같은 주소(`qjatlr1406-create.github.io`) 아래에 다른 앱을 더 만들어도 서로의 기록과 보관함을 건드리지 않게 규칙을 정해 두었습니다. 규칙은 `CLAUDE.md`에 있고, 새 앱은 `app-template` 저장소에서 만듭니다.
+
 ## 고쳐서 다시 올릴 때
 
-1. 코드를 고친 뒤 `sw.js`의 `CACHE_VERSION`을 올립니다(예: `"v4"` → `"v5"`). 이걸 올려야 폰에 새 버전이 들어갑니다. 새 파일을 만들었으면 `sw.js`의 `FILES`에도 넣어야 데이터 없이 열립니다.
+1. 코드를 고친 뒤 `sw.js`의 `CACHE_VERSION`을 올립니다(예: `"v5"` → `"v6"`). 이걸 올려야 폰에 새 버전이 들어갑니다. 새 파일을 만들었으면 `sw.js`의 `FILES`에도 넣어야 데이터 없이 열립니다.
 2. GitHub에 올리면 1~2분 뒤 반영됩니다.
 3. 폰에서 앱을 완전히 닫았다가 다시 엽니다. 한 번에 안 바뀌면 한 번 더 닫았다 엽니다.
 4. 입력해 둔 일정은 그대로 남습니다.
@@ -77,6 +81,7 @@ npm test                                   # 단위 테스트 (Node 22)
 python3 -m http.server 8123                # 로컬 서버
 node e2e/smoke.cjs http://localhost:8123/  # 폰 크기 화면 테스트 (Playwright), 스크린샷은 e2e/shots/
 node e2e/sw-update.cjs                     # 다시 올렸을 때 폰에 새 버전이 들어가는지 (서버를 직접 띄움)
+node e2e/neighbors.cjs                     # 같은 주소의 다른 앱 기록·보관함을 건드리지 않는지 (서버를 직접 띄움)
 node e2e/real-maps.cjs                     # 진짜 구글 지도로 지도·핀·다시 받기·장소 검색 확인 (로컬 서버 필요, 지도 2건·검색 2건·다시 받기 1건 사용)
 node scripts/make-icons.cjs                # icons/icon.svg → PNG 아이콘
 ```
@@ -85,4 +90,4 @@ node scripts/make-icons.cjs                # icons/icon.svg → PNG 아이콘
 - `js/route.js` 거리·번호·분류·구글 링크·검색 기준, `js/mapPanel.js` 지도를 언제 불러올지와 큰 지도·작은 지도, `js/placeSearch.js` 장소 검색 부품, `js/ui.js` 화면 조각(요소·아이콘·시트·알림), `js/config.js` 구글 키.
 - `js/timeWheel.js` 시간 바퀴, `js/rangeCalendar.js` 여행 기간 달력, `js/dragSort.js` 꾹 눌러 끌어 옮기기, `js/share.js` [보내기]로 보낼 하루 일정 글.
 - `js/maps/google.js` 구글 지도와 장소 검색. 화면 테스트(`e2e/smoke.cjs`)는 이 파일을 `e2e/fake-maps.js`로 바꿔 끼워서 구글에 접속하지 않습니다.
-- 설계: `docs/superpowers/specs/2026-12-10-travel-app-design.md`(1차), `docs/superpowers/specs/2026-12-10-travel-app-v2-map-design.md`(2차 지도), `docs/superpowers/specs/2026-12-11-travel-app-v2-look-pickers-design.md`(2차 모양·시간·기간·옮기기·체크리스트), `docs/superpowers/specs/2026-12-11-travel-app-v3-category-look-design.md`(3차 카테고리·A 다이어리 모양·체크리스트 칸·메모 링크·카톡 보내기)
+- 설계: `docs/superpowers/specs/2026-12-10-travel-app-design.md`(1차), `docs/superpowers/specs/2026-12-10-travel-app-v2-map-design.md`(2차 지도), `docs/superpowers/specs/2026-12-11-travel-app-v2-look-pickers-design.md`(2차 모양·시간·기간·옮기기·체크리스트), `docs/superpowers/specs/2026-12-11-travel-app-v3-category-look-design.md`(3차 카테고리·A 다이어리 모양·체크리스트 칸·메모 링크·카톡 보내기), `docs/superpowers/specs/2026-12-12-app-neighbors-design.md`(앱끼리 서로 건드리지 않게)
