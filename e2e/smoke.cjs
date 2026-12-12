@@ -353,7 +353,7 @@ async function backupRestore(page, context, tag) {
 // ---- 홈 화면 앱과 오프라인: 앱 파일을 폰에 보관해 두고, 인터넷 없이 열어도 목록과 일정이 보인다 ----
 const NEW_FILES = [
   "js/route.js", "js/config.js", "js/ui.js", "js/mapPanel.js", "js/placeSearch.js", "js/maps/google.js", "js/timeWheel.js",
-  "js/rangeCalendar.js", "js/dragSort.js", "js/share.js",
+  "js/rangeCalendar.js", "js/dragSort.js", "js/share.js", "js/transfer.js",
 ];
 
 async function offlineApp(page, context, tag) {
@@ -363,10 +363,13 @@ async function offlineApp(page, context, tag) {
   await page.locator(".trip-card", { hasText: "후쿠오카 여행" }).waitFor();
   assert.match(await page.locator(".trip-card", { hasText: "후쿠오카 여행" }).innerText(), /D-\d+|여행 중|다녀옴/);
 
-  // 홈 화면에 추가할 때 쓰는 매니페스트와 아이콘
+  // 홈 화면에 추가할 때 쓰는 매니페스트와 아이콘: 앱 이름 '루트온'
   const manifest = await (await page.request.get(new URL("manifest.webmanifest", BASE).href)).json();
   assert.equal(manifest.display, "standalone");
-  assert.equal(manifest.name, "여행");
+  assert.equal(manifest.name, "루트온");
+  assert.equal(manifest.short_name, "루트온");
+  assert.equal(await page.title(), "루트온");
+  assert.equal(await page.locator('meta[name="apple-mobile-web-app-title"]').getAttribute("content"), "루트온");
   // 안드로이드 위 상태 줄과 여는 화면도 앱 바탕과 같은 아이보리
   assert.equal(manifest.theme_color, "#FAF6EF");
   assert.equal(manifest.background_color, "#FAF6EF");
@@ -375,6 +378,32 @@ async function offlineApp(page, context, tag) {
     const res = await page.request.get(new URL(`icons/icon-${size}.png`, BASE).href);
     assert.equal(res.status(), 200, `icon-${size}`);
     assert.match(res.headers()["content-type"], /image\/png/);
+    // 그림(시안 A '루트')은 모래색 바탕을 꽉 채운다(예전 파랑이 아님). 안드로이드가 둥글게 잘라 내는 곳,
+    // 곧 가운데 지름 80% 동그라미 밖에는 바탕색만 있다
+    const pic = await page.evaluate(async (src) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      const { data } = ctx.getImageData(0, 0, c.width, c.height);
+      const px = (x, y) => Array.from(data.slice((y * c.width + x) * 4, (y * c.width + x) * 4 + 3));
+      const isSand = ([r, g, b]) => Math.abs(r - 241) <= 2 && Math.abs(g - 232) <= 2 && Math.abs(b - 218) <= 2;
+      const half = c.width / 2;
+      let outside = 0;
+      for (let y = 0; y < c.height; y++) {
+        for (let x = 0; x < c.width; x++) {
+          if (Math.hypot(x + 0.5 - half, y + 0.5 - half) > half * 0.8 && !isSand(px(x, y))) outside++;
+        }
+      }
+      return { w: img.naturalWidth, h: img.naturalHeight, corner: px(2, 2), cornerSand: isSand(px(2, 2)), outside };
+    }, new URL(`icons/icon-${size}.png`, BASE).href);
+    assert.deepEqual([pic.w, pic.h], [size, size], `icon-${size} 크기`);
+    assert.ok(pic.cornerSand, `icon-${size} 귀퉁이 색 ${pic.corner}`);
+    assert.equal(pic.outside, 0, `icon-${size}: 가운데 80% 밖에 그림이 있다`);
   }
   assert.equal(await page.locator('link[rel="manifest"]').count(), 1);
   assert.equal(await page.locator('link[rel="apple-touch-icon"]').count(), 1);
@@ -737,11 +766,27 @@ const DAY1_TEXT = [
   `${LONG_TITLE} - 博多阪急 (기타)`,
 ].join("\n");
 const COPIED = "복사했어요. 카톡에 붙여 넣으세요";
+const DAY1_CHOICE = "Day 1만 · 12월 14일 (월)";
+const TRIP_CHOICE = "여행 전체 · Day 1~3";
+const APP_CHOICE = "루트온 앱으로 보내기";
+
+// [보내기] → 시트 '보내기'에서 고른다. 고르면 그 시트가 닫히고 그 글을 보낸다(복사가 막히면 '보낼 글' 시트가 새로 열린다)
+async function chooseShare(page, send, label) {
+  await send.click();
+  const sheet = page.locator("dialog[open]", { has: page.locator(".share-choices") });
+  await sheet.locator(".share-choice", { hasText: label }).click();
+  await sheet.waitFor({ state: "detached" });
+}
 
 async function shareDayFlow(page, context, tag) {
   await fakeShare(context);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await seed(context, fukuokaTrip());
+  const data = fukuokaTrip();
+  // Day 3에도 일정 하나(메모는 글에 넣지 않는다). Day 2는 비어 있다
+  data.trips[0].days["2026-12-16"] = { notice: "", items: [
+    { id: "c1", time: "09:30", title: "후쿠오카 공항", category: "transit", status: "planned", memo: "예약번호 777", place: "", done: false, pin: null },
+  ] };
+  await seed(context, data);
   await page.goto(new URL("#/trip/t2", BASE).href);
   await card(page, "캐널시티 하카타").waitFor();
 
@@ -756,25 +801,58 @@ async function shareDayFlow(page, context, tag) {
   assert.ok(headOverflow <= 0, `날 제목 줄이 ${headOverflow}px 넘침`);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-share.png`) });
 
-  // 누르면 폰 공유 창이 그날 글을 받는다. 알림·시트는 없다
+  // 누르면 시트 '보내기': 그날만 / 여행 전체 / 취소. 아직 아무것도 보내지 않았다
   await send.click();
+  const choose = page.locator("dialog[open]");
+  await choose.waitFor();
+  assert.equal(await choose.locator(".sheet-title").innerText(), "보내기");
+  assert.deepEqual(await choose.locator(".share-choice").allInnerTexts(), [DAY1_CHOICE, TRIP_CHOICE, APP_CHOICE]);
+  await assertTapTargets(page, ".share-choice");
+  await assertNoDoubleTapZoom(page, ".share-choice");
+  assert.equal(await page.evaluate(() => window.__shared.length), 0);
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-share-choice.png`) });
+
+  // 그날만: 시트가 닫히고 폰 공유 창이 그날 글을 받는다. 알림은 없다
+  await choose.locator(".share-choice", { hasText: DAY1_CHOICE }).click();
+  await choose.waitFor({ state: "detached" });
   await page.waitForFunction(() => window.__shared.length === 1);
   assert.deepEqual(await page.evaluate(() => window.__shared), [{ text: DAY1_TEXT }]);
   await page.waitForTimeout(300);
   assert.equal(await page.locator(".toast").count(), 0);
   assert.equal(await page.locator("dialog[open]").count(), 0);
 
+  // 여행 전체: 첫 줄은 머리줄과 같은 기간, 일정 없는 Day 2는 빠지고, 메모는 넣지 않는다
+  const period = (await page.locator(".trip-dates").innerText()).split(" · ")[0];
+  const TRIP_TEXT = [
+    `[후쿠오카 여행] ${period}`,
+    "",
+    DAY1_TEXT.replace("[후쿠오카 여행] ", "").replace("\n\n", "\n"),
+    "",
+    "Day 3 · 12월 16일 (수)\n09:30 후쿠오카 공항 (이동)",
+  ].join("\n");
+  await chooseShare(page, send, TRIP_CHOICE);
+  await page.waitForFunction(() => window.__shared.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.__shared[1]), { text: TRIP_TEXT });
+  assert.ok(!TRIP_TEXT.includes("예약번호"), "메모가 들어갔다");
+
+  // [취소]: 아무것도 보내지 않는다
+  await send.click();
+  await choose.getByRole("button", { name: "취소", exact: true }).click();
+  await choose.waitFor({ state: "detached" });
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.__shared.length), 2, "취소했는데 보냈다");
+
   // 사용자가 공유 창을 닫으면(취소) 아무 일도 없다
   await page.evaluate(() => { window.__shareMode = "abort"; });
-  await send.click();
-  await page.waitForFunction(() => window.__shared.length === 2);
+  await chooseShare(page, send, DAY1_CHOICE);
+  await page.waitForFunction(() => window.__shared.length === 3);
   await page.waitForTimeout(300);
   assert.equal(await page.locator(".toast").count(), 0, "취소했는데 알림이 떴다");
   assert.equal(await page.locator("dialog[open]").count(), 0, "취소했는데 시트가 열렸다");
 
   // 공유 창이 취소가 아닌 이유로 열리지 않으면 복사로 넘어간다
   await page.evaluate(() => { window.__shareMode = "denied"; });
-  await send.click();
+  await chooseShare(page, send, DAY1_CHOICE);
   await page.locator(".toast", { hasText: COPIED }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), DAY1_TEXT);
 
@@ -784,7 +862,7 @@ async function shareDayFlow(page, context, tag) {
     document.querySelector(".toast")?.remove();
     await navigator.clipboard.writeText("");
   });
-  await send.click();
+  await chooseShare(page, send, DAY1_CHOICE);
   await page.locator(".toast", { hasText: COPIED }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), DAY1_TEXT);
 
@@ -793,7 +871,7 @@ async function shareDayFlow(page, context, tag) {
     document.querySelector(".toast")?.remove();
     navigator.clipboard.writeText = () => Promise.reject(new DOMException("막힘", "NotAllowedError"));
   });
-  await send.click();
+  await chooseShare(page, send, DAY1_CHOICE);
   const sheet = page.locator("dialog[open]");
   await sheet.waitFor();
   assert.equal(await sheet.locator(".sheet-title").innerText(), "보낼 글");
@@ -812,10 +890,204 @@ async function shareDayFlow(page, context, tag) {
   await page.getByRole("button", { name: "완료", exact: true }).click();
   await send.waitFor();
 
-  // 일정이 없는 날에도 없다
+  // 일정이 없는 날에도 [보내기]는 있고, 시트에는 '여행 전체'와 '루트온 앱으로'만 있다
   await page.locator(".day-pill", { hasText: "Day 2" }).click();
   await page.locator(".day-heading", { hasText: "Day 2" }).waitFor();
-  assert.equal(await page.locator(".share-btn").count(), 0, "일정이 없는 날에 [보내기]가 보인다");
+  await send.click();
+  await choose.waitFor();
+  assert.deepEqual(await choose.locator(".share-choice").allInnerTexts(), [TRIP_CHOICE, APP_CHOICE]);
+  await choose.getByRole("button", { name: "취소", exact: true }).click();
+  await choose.waitFor({ state: "detached" });
+}
+
+// ---- 루트온 앱으로 보내기: 링크에 여행을 통째로 담아 다른 폰의 루트온 [받기]로 ----
+const deviceOf = (tag) => DEVICES.find(([, t]) => t === tag)[0];
+
+/** 다른 폰: 저장 공간이 따로인 새 context. standalone이면 홈 화면 앱 안처럼 보이게 한다 */
+async function otherPhone(context, tag, { standalone = false } = {}) {
+  const other = await context.browser().newContext({ ...devices[deviceOf(tag)], serviceWorkers: "block" });
+  await useFakeMaps(other);
+  await other.grantPermissions(["clipboard-read", "clipboard-write"]);
+  if (standalone) {
+    await other.addInitScript(() => {
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = (q) => (q.includes("display-mode: standalone")
+        ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }
+        : real(q));
+    });
+  }
+  const page = await other.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  return { other, page, errors };
+}
+
+const storedTrips = async (page) => JSON.parse(await page.evaluate(() => localStorage.getItem("travel-app:v1"))).trips;
+// 오간 내용 비교: 일정·체크리스트 번호는 받는 폰이 새로 붙이므로 빼고 본다
+const tripContent = (trip) => ({
+  id: trip.id, name: trip.name, start: trip.start, end: trip.end, region: trip.region,
+  days: Object.entries(trip.days).filter(([, d]) => d.notice || d.items.length)
+    .map(([date, d]) => [date, d.notice, d.items.map((i) => [i.time, i.title, i.memo, i.place, i.done, i.pin?.placeId ?? null, i.pin?.lat ?? null])]),
+  checklist: (trip.checklist ?? []).map((c) => [c.text, c.done, c.group]),
+});
+
+async function appTransfer(page, context, tag) {
+  await fakeShare(context);
+  const data = fukuokaTrip();
+  const sentTrip = data.trips[0];
+  sentTrip.days["2026-12-16"] = { notice: "체크아웃 11시", items: [
+    { id: "c1", time: "09:30", title: "후쿠오카 공항", category: "transit", memo: "예약번호 777", place: "", done: false, pin: null },
+  ] };
+  sentTrip.checklist = [{ id: "k1", text: "여권", done: true, group: "pack" }, { id: "k2", text: "로이스 초콜릿", done: false, group: "buy" }];
+  await seed(context, data);
+  await page.goto(new URL("#/trip/t2", BASE).href);
+  await card(page, "캐널시티 하카타").waitFor();
+
+  // 보내는 폰: [보내기] → 시트에 묶음 설명 두 줄 → '루트온 앱으로 보내기' → 공유 창이 세 줄 글을 받는다
+  await page.locator(".sheet-scroll .day-head .share-btn").click();
+  const choose = page.locator("dialog[open]", { has: page.locator(".share-choices") });
+  await choose.waitFor();
+  assert.deepEqual(await choose.locator(".share-group").allInnerTexts(),
+    ["글로 보내기 · 카톡에서 바로 읽어요", "루트온 앱으로 · 받는 사람 앱에 여행이 통째로 들어가요"]);
+  await assertTapTargets(page, ".share-choice");
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-transfer-choice.png`) });
+  await choose.locator(".share-choice", { hasText: APP_CHOICE }).click(); // 코드를 다 만들 때까지 누를 수 없다(click이 기다린다)
+  await choose.waitFor({ state: "detached" });
+  await page.waitForFunction(() => window.__shared.length === 1);
+  const lines = (await page.evaluate(() => window.__shared[0].text)).split("\n");
+  assert.equal(lines.length, 3);
+  assert.equal(lines[0], "[루트온] '후쿠오카 여행' 일정을 보냈어요.");
+  assert.equal(lines[1], "받는 법: 링크를 눌러 안내를 따라 주세요. 링크가 접혀 있으면 [전체보기]를 먼저 눌러요.");
+  const link = lines[2];
+  assert.match(link, /^.+#\/r\/1\.\d+\.[A-Za-z0-9_-]+$/);
+  assert.ok(link.startsWith(`${BASE}#/r/`), link.slice(0, 60));
+
+  // 받는 폰에서 링크를 누르면(카톡 안 브라우저처럼 홈 화면 앱이 아닌 곳) 안내 화면: 미리보기, 세 단계, [복사]
+  const b = await otherPhone(context, tag);
+  await b.page.goto(link);
+  const view = b.page.locator(".receive-view");
+  await view.locator(".receive-card").waitFor();
+  assert.equal(await view.locator(".receive-card .trip-name").innerText(), "후쿠오카 여행");
+  assert.match(await view.locator(".receive-card .receive-sub").innerText(), /^(2026\.)?12\.14\(월\) – 12\.16\(수\) · 일정 5개$/);
+  assert.deepEqual(await view.locator(".receive-steps li").allInnerTexts(), [
+    "아래 [복사]를 누르세요.",
+    "루트온 앱을 열고 '내 여행' 화면의 [받기]를 누르세요. 여행이 열려 있으면 왼쪽 위 <를 먼저 눌러요.",
+    "[붙여넣기]를 누른 뒤 [넣기](이미 받은 여행이면 [바꾸기])를 누르세요.",
+  ]);
+  const host = BASE.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  assert.ok((await view.locator(".receive-install").innerText()).includes(host), "설치 안내에 앱 주소");
+  // 안내 글은 낱말 중간에서 줄을 바꾸지 않는다([바|꾸기] 같은 줄바꿈 막기)
+  assert.deepEqual(await view.locator(".receive-steps, .receive-install, .receive-note")
+    .evaluateAll((els) => [...new Set(els.map((el) => getComputedStyle(el).wordBreak))]), ["keep-all"]);
+  assert.equal(await view.getByRole("button", { name: "넣기", exact: true }).count(), 0, "홈 화면 앱이 아닌 곳에서는 넣지 않는다");
+  await assertTapTargets(b.page, ".receive-view .btn");
+  await assertNoDoubleTapZoom(b.page, ".receive-view .btn");
+  await b.page.screenshot({ path: path.join(SHOTS, `${tag}-transfer-link.png`) });
+  await view.getByRole("button", { name: "복사", exact: true }).click();
+  await b.page.locator(".toast", { hasText: "복사했어요. 루트온 앱에서 [받기]를 누르세요" }).waitFor();
+  assert.equal(await b.page.evaluate(() => navigator.clipboard.readText()), link);
+
+  // 그 폰의 루트온: 빈 목록에도 [받기] → [붙여넣기] → 미리보기 → [넣기] → 그 여행 화면
+  await b.page.goto(BASE);
+  await seen(b.page, "아직 여행이 없어요");
+  const receiveBtn = b.page.getByRole("button", { name: "받기", exact: true });
+  await assertTapTargets(b.page, ".list-top .pill-btn");
+  await receiveBtn.click();
+  const sheet = b.page.locator("dialog[open]");
+  await sheet.waitFor();
+  assert.equal(await sheet.locator(".sheet-title").innerText(), "받기");
+  const put = sheet.getByRole("button", { name: "넣기", exact: true });
+  assert.equal(await put.isDisabled(), true, "붙여 넣기 전에는 넣을 수 없다");
+  await assertInputFont(b.page, "#receive-text");
+  await assertTapTargets(b.page, "dialog[open] .btn");
+  await sheet.getByRole("button", { name: "붙여넣기", exact: true }).click();
+  await sheet.locator(".receive-card .trip-name", { hasText: "후쿠오카 여행" }).waitFor();
+  assert.equal(await sheet.locator(".receive-note").count(), 0, "처음 받는 여행에는 덧붙일 말이 없다");
+  assert.equal(await put.isDisabled(), false);
+  await b.page.screenshot({ path: path.join(SHOTS, `${tag}-transfer-receive.png`) });
+  await put.click();
+  await sheet.waitFor({ state: "detached" });
+  await b.page.locator(".toast", { hasText: "'후쿠오카 여행'을 넣었어요" }).waitFor();
+  assert.match(b.page.url(), /#\/trip\/t2$/);
+  await card(b.page, "캐널시티 하카타").waitFor();
+  const [got] = await storedTrips(b.page);
+  assert.deepEqual(tripContent(got), tripContent(sentTrip), "일정·핀·메모·안내·체크리스트가 같다");
+
+  // 받는 폰에서 고친 뒤 다시 받으면: 미리보기가 바꾼다고 알리고, 버튼은 [바꾸기]. 여행은 하나 그대로
+  await b.page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem("travel-app:v1"));
+    s.trips[0].name = "바뀐 이름";
+    s.trips[0].days["2026-12-14"].items.pop();
+    localStorage.setItem("travel-app:v1", JSON.stringify(s));
+  });
+  await b.page.goto(`${BASE}#/`); // 주소 없이 열면 마지막 여행이 열리므로 목록을 직접 연다
+  await b.page.reload();
+  await seen(b.page, "바뀐 이름");
+  await receiveBtn.click();
+  await sheet.waitFor();
+  await sheet.locator("#receive-text").fill(`받은 거예요\n${link}`); // 칸을 길게 눌러 붙여 넣은 것과 같다
+  await sheet.locator(".receive-card .trip-name", { hasText: "후쿠오카 여행" }).waitFor();
+  assert.equal(await sheet.locator(".receive-note").innerText(), "이 폰의 '바뀐 이름'을 받은 내용으로 바꿔요. 이 폰에서 고친 내용은 사라져요.");
+  assert.equal(await put.count(), 0);
+  await sheet.getByRole("button", { name: "바꾸기", exact: true }).click();
+  await sheet.waitFor({ state: "detached" });
+  await b.page.locator(".toast", { hasText: "'후쿠오카 여행'을 바꿨어요" }).waitFor();
+  const again = await storedTrips(b.page);
+  assert.equal(again.length, 1);
+  assert.deepEqual(tripContent(again[0]), tripContent(sentTrip));
+
+  // 잘린 링크: 받기 시트와 링크 화면 모두 [전체보기] 안내
+  await b.page.goto(`${BASE}#/`);
+  await receiveBtn.click();
+  await sheet.locator("#receive-text").fill(link.slice(0, 500));
+  await sheet.locator(".form-error", { hasText: "링크가 잘렸어요." }).waitFor();
+  assert.equal(await put.isDisabled(), true);
+  assert.equal(await sheet.locator(".receive-card").count(), 0);
+  // 엉뚱한 글
+  await sheet.locator("#receive-text").fill("안녕하세요");
+  await sheet.locator(".form-error", { hasText: "루트온 링크를 찾지 못했어요." }).waitFor();
+  // 클립보드 읽기가 막힌 폰: [붙여넣기]를 누르면 칸을 길게 눌러 붙여 넣으라고 알린다
+  await b.page.evaluate(() => {
+    navigator.clipboard.readText = () => Promise.reject(new DOMException("막힘", "NotAllowedError"));
+  });
+  await sheet.getByRole("button", { name: "붙여넣기", exact: true }).click();
+  await sheet.locator(".form-error", { hasText: "위 칸을 길게 눌러 붙여넣기를 해 주세요." }).waitFor();
+  await sheet.getByRole("button", { name: "취소", exact: true }).click();
+  await sheet.waitFor({ state: "detached" });
+  await b.page.goto(link.slice(0, 500));
+  await view.locator(".form-error",
+    { hasText: "링크가 잘렸어요. 카톡으로 돌아가 메시지의 [전체보기]를 누른 뒤, 거기서 링크를 다시 눌러 주세요." }).waitFor();
+  assert.equal(await view.getByRole("button", { name: "복사", exact: true }).count(), 0);
+  await b.other.close();
+
+  // 이름만 같은 다른 여행이 있는 폰: 하나 더 생긴다고 알리고 [넣기]
+  const c = await otherPhone(context, tag);
+  await seed(c.other, { version: 2, lastTripId: null, trips: [
+    { id: "mine", name: "후쿠오카 여행", start: "2026-12-14", end: "2026-12-16", region: "overseas", dest: null, days: {} },
+  ] });
+  await c.page.goto(BASE);
+  await c.page.getByRole("button", { name: "받기", exact: true }).click();
+  const sheetC = c.page.locator("dialog[open]");
+  await sheetC.locator("#receive-text").fill(link);
+  await sheetC.locator(".receive-note", { hasText: "이름이 같은 여행이 따로 있어요. 하나 더 생겨요." }).waitFor();
+  await sheetC.getByRole("button", { name: "넣기", exact: true }).click();
+  await c.page.locator(".toast", { hasText: "'후쿠오카 여행'을 넣었어요" }).waitFor();
+  assert.deepEqual((await storedTrips(c.page)).map((t) => t.id), ["mine", "t2"]);
+  await c.other.close();
+
+  // 홈 화면 앱 안에서 링크가 열리면: [복사] 대신 미리보기와 [넣기]가 바로 나온다
+  const d = await otherPhone(context, tag, { standalone: true });
+  await d.page.goto(link);
+  const viewD = d.page.locator(".receive-view");
+  await viewD.locator(".receive-card .trip-name", { hasText: "후쿠오카 여행" }).waitFor();
+  assert.equal(await viewD.getByRole("button", { name: "복사", exact: true }).count(), 0);
+  await viewD.getByRole("button", { name: "넣기", exact: true }).click();
+  await d.page.locator(".toast", { hasText: "'후쿠오카 여행'을 넣었어요" }).waitFor();
+  await card(d.page, "캐널시티 하카타").waitFor();
+  await d.other.close();
+
+  assert.deepEqual([...b.errors, ...c.errors, ...d.errors], [], "받는 폰 페이지 오류");
 }
 
 // ---- 여행 기간 달력 ----
@@ -1806,10 +2078,11 @@ async function tripList(page, context, tag) {
   assert.equal(await hero.locator(".trip-dest").innerText(), "후쿠오카시 · 일본");
   assert.match(await hero.locator(".hero-band").getAttribute("class"), /\bhero-overseas\b/);
 
-  // A 다이어리: 아이보리 바탕, 모래색 [백업], 어두운 [+ 새 여행]
+  // A 다이어리: 아이보리 바탕, 모래색 [받기]·[백업], 어두운 [+ 새 여행]
   const bgOf = (loc) => loc.evaluate((el) => getComputedStyle(el).backgroundColor);
   assert.equal(await bgOf(page.locator("body")), "rgb(250, 246, 239)");
-  assert.equal(await bgOf(page.locator(".list-top .pill-btn")), "rgb(241, 232, 218)");
+  assert.deepEqual(await page.locator(".list-top .pill-btn").allInnerTexts(), ["받기", "백업"]);
+  for (const pill of await page.locator(".list-top .pill-btn").all()) assert.equal(await bgOf(pill), "rgb(241, 232, 218)");
   assert.equal(await bgOf(page.locator(".new-trip")), "rgb(43, 42, 40)");
   // 큰 카드: 모래색 띠, 흰 동그라미 안 비행기, 지구 아이콘 '해외' 알약, D-3은 32px #C0390B
   assert.equal(await bgOf(hero.locator(".hero-band")), "rgb(239, 229, 211)");
@@ -2064,6 +2337,7 @@ const SCENARIOS = [
   ["여행 기간", tripPeriod],
   ["해외 여행 일정", overseasTimeline, { fakeMaps: true }],
   ["카톡 보내기", shareDayFlow, { fakeMaps: true }],
+  ["앱으로 보내기", appTransfer, { fakeMaps: true }],
   ["다른 날로 옮기기", moveToDay, { fakeMaps: true }],
   ["꾹 눌러 옮기기", longPressDrag, { fakeMaps: true }],
   ["체크리스트", checklist, { fakeMaps: true }],

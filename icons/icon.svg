@@ -1,7 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#2f6fed"/>
-  <circle cx="256" cy="256" r="176" fill="#ffffff" opacity="0.14"/>
-  <path d="M256 104c-62 0-112 50-112 112 0 84 112 196 112 196s112-112 112-196c0-62-50-112-112-112z" fill="#ffffff"/>
-  <circle cx="256" cy="216" r="44" fill="#2f6fed"/>
-  <path d="M150 402h212" stroke="#ffffff" stroke-width="20" stroke-linecap="round" opacity="0.8"/>
+  <rect width="512" height="512" fill="#F1E8DA"/>
+  <circle cx="147.4" cy="276.6" r="13" fill="#2B2A28"/>
+  <circle cx="177.3" cy="243.0" r="13" fill="#2B2A28"/>
+  <circle cx="334.8" cy="243.1" r="13" fill="#2B2A28"/>
+  <circle cx="364.7" cy="276.7" r="13" fill="#2B2A28"/>
+  <circle cx="112" cy="330" r="30" fill="#F1E8DA" stroke="#2B2A28" stroke-width="18"/>
+  <circle cx="400" cy="330" r="38" fill="#C0390B"/>
+  <circle cx="256" cy="206" r="62" fill="#FFFFFF"/>
+  <g transform="translate(256 206) rotate(90) scale(4.4) translate(-12 -12)"><path d="M12 3c.8 0 1.5.7 1.5 1.5V9l7 4v2l-7-2v4.5l2 1.5v1.5L12 20l-3.5 1v-1.5l2-1.5V13l-7 2v-2l7-4V4.5C10.5 3.7 11.2 3 12 3z" fill="#2B2A28"/></g>
 </svg>

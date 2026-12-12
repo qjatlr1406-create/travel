@@ -1,5 +1,13 @@
 // 화면을 만드는 작은 도구들. app.js와 다른 화면 모듈이 함께 쓴다.
 
+/** 이름 뒤에 붙일 '을/를': 받침이 있으면 '을', 없으면 '를'. 한글로 끝나지 않으면 '을(를)' */
+export function objectParticle(word) {
+  const text = word.trim();
+  const code = text.charCodeAt(text.length - 1);
+  if (!(code >= 0xac00 && code <= 0xd7a3)) return "을(를)";
+  return (code - 0xac00) % 28 ? "을" : "를";
+}
+
 /** 작은 DOM 도우미: 문자열 자식은 항상 텍스트로 넣는다(사용자 입력을 HTML로 해석하지 않음) */
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -92,6 +100,7 @@ const ICONS = {
   checklist: ["M11 6h9M11 12h9M11 18h9", "M4 6l1.5 1.5L8 5", "M4 12l1.5 1.5L8 11", "M4 18l1.5 1.5L8 17"],
   clock: ["M12 21a9 9 0 1 0 0-18a9 9 0 1 0 0 18z", "M12 7v5l3 2"],
   download: ["M12 4v11", "M7 10l5 5 5-5", "M5 20h14"],
+  inbox: ["M4 13v6h16v-6", "M4 13h4.5l1.5 2h4l1.5-2H20", "M12 3v8", "M8.5 7.5L12 11l3.5-3.5"],
   chevronLeft: ["M15 6l-6 6 6 6"],
   chevronRight: ["M9 6l6 6-6 6"],
   check: ["M5 12.5l4.5 4.5L19 7.5"],

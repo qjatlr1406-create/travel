@@ -355,6 +355,30 @@ function normalizeTrip(trip) {
   return { ...trip, dest: normalizeDest(trip.dest), checklist: normalizeChecklist(trip.checklist), days };
 }
 
+const MAX_RECEIVED_DAYS = 366;
+const daySpan = (start, end) => (Date.parse(end) - Date.parse(start)) / 86_400_000 + 1;
+
+/**
+ * 다른 폰에서 받은 여행 하나를 넣는다. 같은 번호(id)의 여행이 있으면 그 자리에서 통째로 바꾸고, 없으면 끝에 더한다.
+ * 받은 내용은 백업 가져오기와 같은 검사를 거친다. 번호 없이 온 일정(보낼 때 뺀다)에는 새 번호를 붙인다.
+ * 1년이 넘는 여행은 망가졌거나 지어낸 링크로 보고 거절한다(날짜 칸을 끝없이 만들지 않게). 틀리면 null.
+ */
+export function receiveTrip(state, raw) {
+  if (!isObj(raw) || !isObj(raw.days)) return null;
+  if (isDate(raw.start) && isDate(raw.end) && daySpan(raw.start, raw.end) > MAX_RECEIVED_DAYS) return null;
+  const days = Object.fromEntries(Object.entries(raw.days).map(([date, day]) => [date,
+    isObj(day) && Array.isArray(day.items)
+      ? { ...day, items: day.items.map((item) => (isObj(item) && item.id === undefined ? { ...item, id: newId() } : item)) }
+      : day]));
+  const trip = normalizeTrip({ ...raw, days });
+  if (!trip) return null;
+  const next = clone(state);
+  const at = next.trips.findIndex((t) => t.id === trip.id);
+  if (at >= 0) next.trips[at] = trip;
+  else next.trips.push(trip);
+  return { state: next, trip: structuredClone(trip), replaced: at >= 0 };
+}
+
 /** 백업 파일(또는 저장된 내용)을 상태로 바꾼다. 형식이 틀리면 Error를 던진다. */
 export function importJson(text) {
   const fail = () => {
