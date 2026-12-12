@@ -12,6 +12,7 @@ const read = (file) => readFileSync(join(ROOT, file), "utf8");
 
 const STORAGE_CLEAR = /\b\w*[sS]torage\s*(?:\.\s*clear|\[\s*["']clear["']\s*\])\s*\(/;
 const BROWSER_STORAGE = /\b(?:localStorage|sessionStorage|indexedDB)\b/;
+const CACHE_WIPE = /\bcaches\s*(?:\.\s*(?:delete|keys)|\[\s*["'](?:delete|keys)["']\s*\])\s*\(/;
 
 /** 앱 코드 파일: sw.js, 그리고 js/ 아래의 모든 .js */
 function appCodeFiles() {
@@ -67,6 +68,19 @@ test("storage keys start with travel-app: (R3)", () => {
   const keys = [...read(join("js", "storage.js")).matchAll(/const \w+_KEY = "([^"]+)"/g)].map((m) => m[1]);
   assert.ok(keys.length >= 2, `저장 키를 못 찾음: ${keys.join(", ")}`);
   for (const k of keys) assert.ok(k.startsWith("travel-app:"), `travel-app:로 시작하지 않는 키: ${k}`);
+});
+
+test("the cache-wipe check catches caches.delete/keys but not one cache's own entries", () => {
+  assert.ok(CACHE_WIPE.test("caches.keys()"));
+  assert.ok(CACHE_WIPE.test('self.caches.delete("x")'));
+  assert.ok(CACHE_WIPE.test('caches["delete"](k)'));
+  assert.ok(!CACHE_WIPE.test("cache.delete(req)"));
+});
+
+test("only sw.js deletes or lists caches (R5)", () => {
+  // 페이지 코드가 caches.keys()로 훑어 지우면 같은 주소의 다른 앱 보관함까지 지워진다
+  const offenders = appCodeFiles().filter((f) => f !== "sw.js" && CACHE_WIPE.test(read(f)));
+  assert.deepEqual(offenders, []);
 });
 
 test("sw.js deletes only its own older travel-v<number> caches (R5)", async () => {
