@@ -46,9 +46,10 @@
 **파일:** 새로 `js/weather.js`(주소 만들기, 읽기, 보관, 다시 받기), `js/weatherView.js`(날 제목 아래 한 줄, 시트, 출처), `tests/weather.test.js`. 고침 `js/storage.js`(`loadWeather`, `saveWeather`), `js/config.js`(`WEATHER_URL`), `js/ui.js`(날씨 그림), `js/app.js`, `style.css`, `sw.js`, `e2e/smoke.cjs`.
 - [x] 단위 시험 → 고침.
 - [x] 화면 시험 '날씨', '날씨: 못 받을 때와 하던 일': 여행지가 있는 여행과 없는 여행, 멀리 남은 여행, 오프라인, 받다가 실패, 빈 값, 적는 중에 도착.
-- [ ] 진짜 주소로 확인한다(네트워크 허용 카드). 커밋.
+- [x] 진짜 주소가 보낸 답을 앱 코드로 읽고 화면에 띄워 본다(네트워크 허용 카드). 그 답을 보고 비 올 확률을 적는 규칙을 고쳤다(`chanceOf`). 커밋.
+- [ ] 브라우저에서 진짜 주소를 바로 불러 본다. 12월 27일에는 이 작업 환경의 공용 인터넷 주소가 하루 횟수를 다 써서 거의 429만 왔다. 앱이 만든 주소와 다른 사이트에서 읽게 해 주는 머리말은 맞았다.
 
 ## T6. 마무리
-- [ ] `sw.js` v9와 `FILES`, `README.md`, `CLAUDE.md`(저장 칸, `WISH`, `WEATHER_URL`, 같이 보기 규칙).
-- [ ] 검사 네 개, WebKit, v8 폰과 v9 폰 함께, 규칙을 일부러 망가뜨려 시험이 잡는지, 좁은 화면.
+- [x] `sw.js` v9와 `FILES`, `README.md`, `CLAUDE.md`(저장 칸, `WISH`, `WEATHER_URL`, 같이 보기 규칙).
+- [x] 검사 네 개, WebKit, v8 폰과 v9 폰 함께, 규칙을 일부러 망가뜨려 시험이 잡는지, 좁은 화면.
 - [ ] 화면 사진을 보내고 허락을 받는다 → `main`에 fast-forward → Pages 확인.

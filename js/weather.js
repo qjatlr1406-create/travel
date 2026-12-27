@@ -10,7 +10,7 @@ const TIMEOUT_MS = 15 * 1000;
 const FORECAST_DAYS = 16; // 오늘부터 16일. 이보다 먼 예보는 없다
 const KEEP_PLACES = 8;
 
-// 하늘 상태(세계기상기구 번호). icon은 ui.js의 그림 이름, snow면 확률을 '비'가 아니라 '눈'으로 적는다
+// 하늘 상태(세계기상기구 번호). icon은 ui.js의 그림 이름. 하루의 번호는 그날 가장 궂은 때의 것이다
 const SKIES = [
   { name: "맑음", icon: "sky-sun", codes: [0] },
   { name: "대체로 맑음", icon: "sky-sun", codes: [1] },
@@ -25,6 +25,16 @@ const SKIES = [
 ];
 /** 번호의 하늘 상태 { name, icon, snow }. 모르는 번호면 null */
 export const skyOf = (code) => SKIES.find((sky) => sky.codes.includes(code)) ?? null;
+
+const RAIN_FROM = 30; // 맑거나 흐린 날은 비 올 확률을 이만큼부터 적는다
+const FALLING = 50; // 이 번호부터는 비나 눈이 오는 날씨다. 그림만 있으면 꼭 올 것처럼 보여서 확률이 낮아도 적는다
+const SNOWY_MAX = 3; // 받는 확률은 비와 눈을 합친 것이다. 낮이 이보다 따뜻하면 눈 예보여도 비가 섞인다
+/** 적어 줄 확률 { what: "비" | "눈" | "비·눈", percent }. 모르거나 적을 만하지 않으면 null */
+export function chanceOf({ code, max, rain }) {
+  if (rain === null || (code < FALLING && rain < RAIN_FROM)) return null;
+  const what = !skyOf(code).snow ? "비" : max <= SNOWY_MAX ? "눈" : "비·눈";
+  return { what, percent: rain };
+}
 
 /** 예보를 받는 자리. 소수 둘째 자리(약 1km)면 넉넉하다 */
 const place = ({ lat, lng }) => [lat.toFixed(2), lng.toFixed(2)];

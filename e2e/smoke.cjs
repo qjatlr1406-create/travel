@@ -607,7 +607,7 @@ function forecast({ warmer = 0 } = {}) {
       weather_code: daily([61, 0, 3, 71, 95, 2, 45]),
       temperature_2m_max: days.map((i) => 12.4 + warmer + i),
       temperature_2m_min: days.map((i) => 3.6 + warmer - i * 2),
-      precipitation_probability_max: daily([64, 0, 29, 30, 100, null, 5]),
+      precipitation_probability_max: daily([64, 0, 29, 30, 20, null, 5]),
     },
   };
 }
@@ -1081,7 +1081,7 @@ async function weatherLine(page, context, tag) {
   assert.ok(await assertTextContrast(page, ".day-head, .day-head *, .sky-credit, .sky-credit *") >= 4);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-weather.png`) });
 
-  // 비 올 확률은 30%부터. 눈 오는 날은 '눈'. 지난 날과 예보가 없는 먼 날, 가고 싶은 곳에는 없다
+  // 비 올 확률은 30%부터, 비나 눈 그림이 나오는 날은 낮아도 적는다. 지난 날과 예보가 없는 먼 날, 가고 싶은 곳에는 없다
   const line = async (n) => {
     await dayPills(page).nth(n - 1).click();
     await page.locator(".day-heading", { hasText: new RegExp(`^Day ${n} `) }).waitFor();
@@ -1089,7 +1089,9 @@ async function weatherLine(page, context, tag) {
   };
   assert.equal(await line(3), "2° / 13°");
   assert.equal(await line(4), "0° / 14°", "29%는 적지 않는다");
-  assert.equal(await line(5), "-2° / 15° 눈 30%");
+  assert.equal(await line(5), "-2° / 15° 비·눈 30%");
+  assert.equal(await skyButton(page).getAttribute("aria-label"), "날씨: 눈, 최저 -2도, 최고 15도, 비나 눈이 올 확률 30%");
+  assert.equal(await line(6), "-4° / 16° 비 20%");
   assert.equal(await line(7), "-6° / 17°", "확률을 모르는 날");
   assert.equal(await line(17), "-26° / 27°");
   assert.equal(await line(18), null);
@@ -1250,7 +1252,11 @@ async function weatherTrouble(page, context) {
 /** 긴 이름과 아흐레짜리 여행으로, 옆으로 넘치거나 낱말 가운데서 줄이 바뀌는 곳이 없는지 */
 async function narrowPhone(page, context) {
   await page.setViewportSize({ width: 320, height: 568 });
-  await fakeWeather(page, () => forecast());
+  const { daily, ...rest } = forecast();
+  const every = (value) => daily.time.map(() => value);
+  await fakeWeather(page, () => ({ ...rest, daily: { // 가장 긴 날씨 줄: -12° / 10° 비·눈 100%
+    time: daily.time, weather_code: every(85), temperature_2m_max: every(10), temperature_2m_min: every(-12), precipitation_probability_max: every(100),
+  } }));
   const long = "가나다라마바사아자차카타파하 가나다라마바사아자차카타파하 여행";
   const item = (id, title, over = {}) => ({ id, time: "10:00", title, category: "food", memo: long, place: long, done: false, pin: null, ...over });
   const trip = (id, from) => ({
@@ -1298,6 +1304,9 @@ async function narrowPhone(page, context) {
   await goto(page, "#/trip/n1");
   await skyButton(page).waitFor();
   await fits("일정");
+  assert.equal(await skyButton(page).innerText().then((t) => t.replace(/\s+/g, " ").trim()), "-12° / 10° 비·눈 100%");
+  const tops = await skyButton(page).evaluate((el) => [...el.children].map((part) => part.getBoundingClientRect()).map(({ top, height }) => Math.round(top + height / 2)));
+  assert.ok(Math.max(...tops) - Math.min(...tops) <= 2, `날씨가 두 줄이 됐다: ${tops}`);
   await skyButton(page).click();
   await fits("날씨 시트");
   await close("닫기");

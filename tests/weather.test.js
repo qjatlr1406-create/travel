@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { skyOf, forecastUrl, readForecast, cleanWeather, createWeather } from "../js/weather.js";
+import { skyOf, chanceOf, forecastUrl, readForecast, cleanWeather, createWeather } from "../js/weather.js";
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -33,8 +33,21 @@ test("skyOf names every weather code Open-Meteo can send", () => {
   };
   for (const [name, codes] of Object.entries(names)) for (const code of codes) assert.equal(skyOf(code)?.name, name, `${code}`);
   assert.deepEqual([4, 100, null, "0"].map(skyOf), [null, null, null, null]);
-  assert.ok(skyOf(75).snow && skyOf(85).snow, "눈 오는 날의 확률은 '눈'으로 적는다");
-  assert.ok(!skyOf(61).snow && !skyOf(95).snow);
+});
+
+test("chanceOf tells how likely rain is, and calls it snow only when it is cold", () => {
+  const chance = (code, max, rain) => {
+    const found = chanceOf({ code, min: -9, max, rain });
+    return found && `${found.what} ${found.percent}%`;
+  };
+  // 맑거나 흐리거나 안개 낀 날: 30%부터
+  for (const code of [0, 3, 48]) assert.deepEqual([0, 29, 30, 100].map((rain) => chance(code, 12, rain)), [null, null, "비 30%", "비 100%"]);
+  // 비나 눈 그림이 나오는 날은 낮아도 적는다. 그림만 있으면 꼭 올 것처럼 보인다
+  for (const code of [51, 61, 80, 95]) assert.equal(chance(code, 12, 19), "비 19%");
+  // 받는 확률은 비와 눈을 합친 것이다. 낮이 따뜻하면 눈 예보여도 비가 섞인다
+  for (const code of [71, 77, 85]) assert.deepEqual([-2, 3, 4, 11].map((max) => chance(code, max, 19)), ["눈 19%", "눈 19%", "비·눈 19%", "비·눈 19%"]);
+  // 확률을 못 받은 날
+  for (const code of [0, 61, 71]) assert.equal(chance(code, 1, null), null);
 });
 
 test("forecastUrl sends only the rounded place, nothing about the trip", () => {
