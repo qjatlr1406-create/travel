@@ -10,7 +10,7 @@ import {
   addCheck, toggleCheck, updateCheck, deleteCheck, checkSources, missingChecks, addChecks, CHECK_GROUPS, CHECK_GROUP_LABELS,
 } from "./store.js";
 import { WISH, itemsOn, allItems } from "./items.js";
-import { load, save, reload, openStorage } from "./storage.js";
+import { load, save, reload, openStorage, loadWeather, saveWeather } from "./storage.js";
 import {
   numberPins, distanceMeters, formatDistance, googlePlaceUrl, googleDirectionsUrl, GROUPS, GROUP_LABELS, GROUP_COLORS, GROUP_SOFT,
   pinFromPlace, destFromPlace, searchBias, tripPins, dayMapView,
@@ -22,7 +22,9 @@ import { placeSearch, miniMapBox, metaOf } from "./placeSearch.js";
 import { pickTime } from "./timeWheel.js";
 import { pickRange } from "./rangeCalendar.js";
 import { enableDragSort } from "./dragSort.js";
-import { SYNC_URL } from "./config.js";
+import { createWeather } from "./weather.js";
+import { skyButton, skyCredit, openSkySheet } from "./weatherView.js";
+import { SYNC_URL, WEATHER_URL } from "./config.js";
 import {
   connect, disconnect, isShared, sharedTrips, share, unshare, endTrip, hideTrip, overlay, keepShared,
 } from "./sync/state.js";
@@ -726,6 +728,17 @@ async function refreshStale(tripId) {
   renderIfTripView();
 }
 
+// 여행지의 날씨. 받으면 하던 일이 끝나는 대로 다시 그린다
+const weather = createWeather({
+  url: WEATHER_URL, saved: loadWeather(storage), save: (cache) => saveWeather(storage, cache), onChange: refresh,
+});
+/** 보고 있는 여행의 날씨가 없거나 오래됐으면 새로 받는다 */
+function lookWeather() {
+  const { name, tripId } = parseRoute();
+  const trip = name === "trip" && getTrip(state, tripId);
+  if (trip) weather.look(trip, todayStr());
+}
+
 function tripView(trip, route) {
   const dates = Object.keys(trip.days).sort();
   const wishing = route.day === WISH;
@@ -777,10 +790,15 @@ function tripView(trip, route) {
     h("span", { class: "head-label" }, "체크리스트")),
     h("a", { class: "head-btn", href: `#/trip/${trip.id}/edit`, "aria-label": "여행 설정" },
       h("span", { class: "head-tile" }, icon("pencil", 20)), h("span", { class: "head-label" }, "설정")));
-  // 날 제목 줄: 'Day 1'과 흐린 '12월 14일 (월)', 오른쪽에 [편집]
+  // 날 제목 줄: 'Day 1'과 흐린 '12월 14일 (월)', 그 아래 날씨(예보가 있는 날만), 오른쪽에 [편집]
+  const forecast = !wishing && date >= todayStr() ? weather.of(trip.dest) : null;
+  const sky = forecast?.days[date];
+  afterRender.push(lookWeather);
   const heading = h("div", { class: "day-head" },
-    h("h2", { class: "day-heading" },
-      wishing ? WISH_LABEL : [`Day ${dates.indexOf(date) + 1}`, " ", h("span", { class: "day-heading-date" }, formatLongDay(date))]),
+    h("div", { class: "day-title" },
+      h("h2", { class: "day-heading" },
+        wishing ? WISH_LABEL : [`Day ${dates.indexOf(date) + 1}`, " ", h("span", { class: "day-heading-date" }, formatLongDay(date))]),
+      sky && skyButton(sky, () => openSkySheet(trip, forecast, todayStr()))),
     (items.length > 0 || editMode) && h("button", {
       class: `edit-toggle${editMode ? " on" : ""}`, type: "button",
       onClick: () => {
@@ -811,10 +829,10 @@ function tripView(trip, route) {
     if (mode === "offline") afterRender.push(() => ensureMaps()); // 인터넷이 돌아오면 다시 불러 보도록
     draggable(null);
     return h("section", { class: "view trip-view" },
-      header, mapMessage(trip, mode), dayBar, heading, notice, list, fab);
+      header, mapMessage(trip, mode), dayBar, heading, notice, list, sky && skyCredit(), fab);
   }
 
-  const sheetScroll = h("div", { class: "sheet-scroll" }, heading, notice, list);
+  const sheetScroll = h("div", { class: "sheet-scroll" }, heading, notice, list, sky && skyCredit());
   draggable(sheetScroll);
   const sheet = h("div", { class: `sheet sheet-${sheetSize}` }, dayBar, sheetScroll);
   sheet.prepend(sheetHandle(sheet));
@@ -1611,6 +1629,7 @@ const onShow = () => {
   pressing = false;
   pickUp();
   client?.wake();
+  lookWeather();
 };
 const onHide = () => client?.sleep();
 document.addEventListener("visibilitychange", () => (document.hidden ? onHide() : onShow()));
@@ -1619,7 +1638,10 @@ window.addEventListener("pagehide", onHide);
 window.addEventListener("storage", pickUp);
 for (const type of ["online", "offline"]) {
   window.addEventListener(type, () => {
-    if (!document.hidden) client?.wake({ again: true });
+    if (document.hidden) return;
+    client?.wake({ again: true });
+    weather.again();
+    lookWeather();
   });
 }
 followSync();

@@ -15,6 +15,8 @@ const FILES = [
   "./js/route.js",
   "./js/config.js",
   "./js/ui.js",
+  "./js/weather.js",
+  "./js/weatherView.js",
   "./js/mapPanel.js",
   "./js/placeSearch.js",
   "./js/maps/google.js",

@@ -43,9 +43,9 @@
 - [x] 단위 시험 → 화면 시험('체크리스트 가져오기') → 고침 → 커밋.
 
 ## T5. 날씨
-**파일:** 새로 `js/weather.js`(주소 만들기, 읽기, 보관, 다시 받기), `js/weatherView.js`(날짜 옆 단추, 시트), `tests/weather.test.js`. 고침 `js/storage.js`(`loadWeather`, `saveWeather`), `js/config.js`(`WEATHER_URL`), `js/ui.js`(날씨 그림), `js/app.js`, `style.css`, `sw.js`, `e2e/smoke.cjs`.
-- [ ] 단위 시험 → 고침.
-- [ ] 화면 시험 '날씨': 여행지가 있는 여행과 없는 여행, 멀리 남은 여행, 오프라인, 받다가 실패, 빈 값, 적는 중에 도착.
+**파일:** 새로 `js/weather.js`(주소 만들기, 읽기, 보관, 다시 받기), `js/weatherView.js`(날 제목 아래 한 줄, 시트, 출처), `tests/weather.test.js`. 고침 `js/storage.js`(`loadWeather`, `saveWeather`), `js/config.js`(`WEATHER_URL`), `js/ui.js`(날씨 그림), `js/app.js`, `style.css`, `sw.js`, `e2e/smoke.cjs`.
+- [x] 단위 시험 → 고침.
+- [x] 화면 시험 '날씨', '날씨: 못 받을 때와 하던 일': 여행지가 있는 여행과 없는 여행, 멀리 남은 여행, 오프라인, 받다가 실패, 빈 값, 적는 중에 도착.
 - [ ] 진짜 주소로 확인한다(네트워크 허용 카드). 커밋.
 
 ## T6. 마무리

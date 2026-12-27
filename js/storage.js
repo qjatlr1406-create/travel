@@ -63,6 +63,26 @@ export function reload(storage, state) {
   }
 }
 
+// 날씨 예보. 없어져도 다시 받으면 되는 것이라 여행과 따로 두고, 저장하지 못해도 알리지 않는다
+const WEATHER_KEY = "travel-app:weather";
+
+/** 받아 둔 예보. 없거나 읽지 못하면 null(쓸 만한 것인지는 weather.js가 본다) */
+export function loadWeather(storage) {
+  try {
+    return JSON.parse(storage.getItem(WEATHER_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function saveWeather(storage, weather) {
+  try {
+    storage.setItem(WEATHER_KEY, JSON.stringify(weather));
+  } catch {
+    // 앱이 떠 있는 동안은 받은 것을 그대로 쓴다
+  }
+}
+
 const BLOCKED_WARNING = "이 브라우저가 저장을 막고 있어요. 지금 입력한 내용은 앱을 닫으면 사라져요.";
 
 /** 브라우저가 저장을 막았을 때 쓰는 임시 저장소(앱을 닫으면 사라짐) */

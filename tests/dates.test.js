@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   todayStr, tripDates, formatDayLabel, formatRange, formatRangeDot, formatDayDot,
-  formatShortDay, formatPeriod, nightsLabel, tripCountdown, formatLongDay, formatPillDay, formatMonth, monthCells, nextRange, dayTo,
+  formatShortDay, formatPeriod, nightsLabel, tripCountdown, formatLongDay, formatPillDay, formatMonth, monthCells, nextRange, dayTo, formatWhen,
 } from "../js/dates.js";
 
 test("todayStr uses local (Seoul) date, not UTC, early in the morning", () => {
@@ -152,4 +152,12 @@ test("dayTo adds 로 after a vowel or ㄹ and 으로 after other final consonant
 test("formatMonth is the year and the month without a leading zero", () => {
   assert.equal(formatMonth("2026-09-28"), "2026.9");
   assert.equal(formatMonth("2026-12-01"), "2026.12");
+});
+
+test("formatWhen says today, yesterday, or the date, in the phone's own time", () => {
+  const now = new Date("2026-12-28T00:30:00Z"); // 서울 12월 28일 09:30
+  assert.equal(formatWhen(Date.parse("2026-12-28T00:05:00Z"), now), "오늘 09:05");
+  assert.equal(formatWhen(Date.parse("2026-12-27T14:59:00Z"), now), "어제 23:59");
+  assert.equal(formatWhen(Date.parse("2026-12-26T01:00:00Z"), now), "12월 26일 (토) 10:00");
+  assert.equal(formatWhen(Date.parse("2026-12-31T20:00:00Z"), new Date("2027-01-01T03:00:00Z")), "오늘 05:00");
 });

@@ -575,6 +575,30 @@ async function saveFailureBanner(page, context, tag) {
   assert.ok(box.y >= 0 && box.y + box.height <= vp.height, `저장 실패 알림이 화면 밖에 있음 (y=${Math.round(box.y)})`);
 }
 
+// ---- 날씨의 가짜 답 ----
+const WEATHER = "https://api.open-meteo.com/**";
+/** 날씨를 묻는 곳을 바꿔 둔다. reply를 주지 않으면 예보가 없다는 답이라 아무것도 보이지 않는다. 진짜 주소는 어떤 시험에서도 부르지 않는다 */
+const fakeWeather = (target, reply = () => ({ daily: null })) => target.route(WEATHER, async (route) => {
+  const answer = await reply(route.request().url());
+  if (!answer) return route.abort();
+  return route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, json: answer });
+});
+/** 오늘부터 16일의 예보(받는 모양은 Open-Meteo와 같다): 비 → 맑음 → 흐림 → 눈 → 뇌우 → 구름 조금 → 안개를 되풀이한다 */
+function forecast({ warmer = 0 } = {}) {
+  const days = Array.from({ length: 16 }, (_, i) => i);
+  const daily = (list) => days.map((i) => list[i % list.length]);
+  return {
+    latitude: 33.6, longitude: 130.4, utc_offset_seconds: 32400, timezone: "Asia/Tokyo",
+    daily: {
+      time: days.map((i) => dayFromToday(i)),
+      weather_code: daily([61, 0, 3, 71, 95, 2, 45]),
+      temperature_2m_max: days.map((i) => 12.4 + warmer + i),
+      temperature_2m_min: days.map((i) => 3.6 + warmer - i * 2),
+      precipitation_probability_max: daily([64, 0, 29, 30, 100, null, 5]),
+    },
+  };
+}
+
 // ---- 고정한 장소: 번호·거리 배지·구글 링크 ----
 // 지도 모듈 요청을 가짜로 바꾼다. 서비스 워커가 받은 요청은 가로챌 수 없어서 이 문맥은 서비스 워커를 막는다.
 async function useFakeMaps(context) {
@@ -992,6 +1016,194 @@ async function onlyWishes(page, context) {
     `${HAKATA.lat},${HAKATA.lng};${CANAL.lat},${CANAL.lng}`);
 }
 
+// ---- 날씨 ----
+/** w1: 어제 떠나 17일 뒤에 끝나는 후쿠오카 여행(예보는 오늘부터 16일). w2: 여행지가 없다. w3: 40일 뒤에 떠난다 */
+function weatherTrips() {
+  const item = (id, title) => ({ id, time: "", title, category: "etc", memo: "", place: "", done: false, pin: null });
+  const dest = { provider: "google", ...FUKUOKA_CITY, fetchedAt: new Date().toISOString() };
+  const trip = (id, name, from, to, place) => ({
+    id, name, start: dayFromToday(from), end: dayFromToday(to), region: "overseas", dest: place, checklist: [], wishes: [item(`${id}-w`, "온천")],
+    days: { [dayFromToday(Math.max(from, 0))]: { notice: "", items: [item(`${id}-a`, "커피거리"), item(`${id}-b`, "점심"), item(`${id}-c`, "라멘집")] } },
+  });
+  return { version: 2, lastTripId: null, trips: [trip("w1", "후쿠오카 여행", -1, 17, dest), trip("w2", "아직 안 정한 여행", 0, 2, null), trip("w3", "먼 여행", 40, 42, dest)] };
+}
+const skyButton = (page) => page.getByRole("button", { name: /^날씨: / });
+
+async function weatherLine(page, context, tag) {
+  const calls = [];
+  let open;
+  const gate = new Promise((resolve) => (open = resolve));
+  await fakeWeather(page, async (url) => {
+    calls.push(url);
+    await gate; // 느린 인터넷
+    return forecast();
+  });
+  await seed(context, weatherTrips());
+
+  // 여행지가 없거나 멀리 남은 여행은 묻지도 않는다
+  for (const [id, title] of [["w2", "커피거리"], ["w3", "커피거리"]]) {
+    await page.goto(new URL(`#/trip/${id}`, BASE).href);
+    await card(page, title).waitFor();
+    await page.waitForTimeout(200);
+    assert.equal(await skyButton(page).count(), 0);
+  }
+  assert.deepEqual(calls, []);
+
+  // 받기 전에는 아무것도 없고, 오면 저절로 나온다. 그 자리의 높이가 정해져 있어 목록이 밀리지 않는다
+  await goto(page, "#/trip/w1");
+  await card(page, "커피거리").waitFor();
+  assert.equal(await page.locator(".day-heading").innerText().then((t) => t.slice(0, 5)), "Day 2", "오늘의 Day로 열린다");
+  assert.equal(await skyButton(page).count(), 0);
+  const at = (await card(page, "커피거리").boundingBox()).y;
+  open();
+  await skyButton(page).waitFor();
+  assert.equal((await card(page, "커피거리").boundingBox()).y, at, "날씨가 오면서 목록이 밀렸다");
+  assert.equal(await skyButton(page).innerText().then((t) => t.replace(/\s+/g, " ").trim()), "4° / 12° 비 64%");
+  assert.equal(await skyButton(page).getAttribute("aria-label"), "날씨: 비, 최저 4도, 최고 12도, 비 올 확률 64%");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0], "https://api.open-meteo.com/v1/forecast?latitude=33.59&longitude=130.40"
+    + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=16");
+  await assertTapTargets(page);
+  await assertNoDoubleTapZoom(page, ".day-head button, .sky-credit a");
+  assert.ok(await assertTextContrast(page, ".day-head, .day-head *, .sky-credit, .sky-credit *") >= 4);
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-weather.png`) });
+
+  // 비 올 확률은 30%부터. 눈 오는 날은 '눈'. 지난 날과 예보가 없는 먼 날, 가고 싶은 곳에는 없다
+  const line = async (n) => {
+    await dayPills(page).nth(n - 1).click();
+    await page.locator(".day-heading", { hasText: new RegExp(`^Day ${n} `) }).waitFor();
+    return (await skyButton(page).count()) ? (await skyButton(page).innerText()).replace(/\s+/g, " ").trim() : null;
+  };
+  assert.equal(await line(3), "2° / 13°");
+  assert.equal(await line(4), "0° / 14°", "29%는 적지 않는다");
+  assert.equal(await line(5), "-2° / 15° 눈 30%");
+  assert.equal(await line(7), "-6° / 17°", "확률을 모르는 날");
+  assert.equal(await line(17), "-26° / 27°");
+  assert.equal(await line(18), null);
+  assert.equal(await page.locator(".sky-credit").count(), 0);
+  assert.equal(await line(1), null);
+  await wishPill(page).click();
+  await card(page, "온천").waitFor();
+  assert.equal(await skyButton(page).count(), 0);
+
+  // 누르면 여행 날짜 모두의 날씨. 받은 때와 출처(링크)가 있고, 바깥을 누르면 닫힌다
+  assert.equal(await line(2), "4° / 12° 비 64%");
+  assert.equal(await page.locator(".sky-credit a").getAttribute("href"), "https://open-meteo.com/");
+  await skyButton(page).click();
+  const sheet = page.locator("dialog[open]");
+  await sheet.locator(".sheet-title", { hasText: "날씨" }).waitFor();
+  assert.equal(await sheet.locator(".sheet-sub").innerText(), "후쿠오카시");
+  await page.waitForTimeout(100);
+  assert.equal(await sheet.evaluate((el) => el.scrollTop), 0, "긴 여행의 날씨가 아래로 밀린 채 열린다");
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-weather-sheet.png`) });
+  const rows = await sheet.locator(".sky-row").evaluateAll((els) => els.map((el) => el.innerText.replace(/\s+/g, " ").trim()));
+  assert.equal(rows.length, 19);
+  assert.match(rows[0], /^Day 1 \d+\.\d+ . 지난 날$/);
+  assert.match(rows[1], /^Day 2 \d+\.\d+ . 비 4° \/ 12° 비 64%$/);
+  assert.match(rows[2], /^Day 3 \d+\.\d+ . 맑음 2° \/ 13°$/);
+  assert.match(rows[17], /^Day 18 \d+\.\d+ . 아직 예보가 없어요$/);
+  assert.match(await sheet.locator(".sky-note").innerText(), /^오늘 \d\d:\d\d에 받은 예보예요\.\n+Open-Meteo\.com · CC BY 4\.0$/);
+  assert.deepEqual(await sheet.locator(".sky-note a").evaluateAll((els) => els.map((a) => [a.href, a.target, a.rel])), [
+    ["https://open-meteo.com/", "_blank", "noopener"], ["https://creativecommons.org/licenses/by/4.0/", "_blank", "noopener"]]);
+  assert.ok(await assertTextContrast(page, "dialog[open], dialog[open] *") >= 20);
+  assert.ok(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth), "시트가 옆으로 넘침");
+  await assertTapTargets(page, "dialog[open] button, dialog[open] a");
+  await tapOutside(page, sheet);
+  await sheet.waitFor({ state: "detached" });
+
+  // 다시 열면 받아 둔 것이 바로 보인다. 3시간이 안 됐으면 다시 묻지 않는다
+  await page.reload();
+  await skyButton(page).waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).sort()), ["travel-app:v2", "travel-app:weather"]);
+}
+
+/** 날씨를 못 받거나, 하던 일이 있는데 도착하거나, 끈 버전 */
+async function weatherTrouble(page, context) {
+  let reply = () => null; // 인터넷이 없다
+  const calls = [];
+  await fakeWeather(page, (url) => {
+    calls.push(url);
+    return reply();
+  });
+  await seed(context, weatherTrips());
+  await page.goto(new URL("#/trip/w1", BASE).href);
+  await card(page, "커피거리").waitFor();
+  const asked = (n) => page.waitForTimeout(150).then(() => assert.equal(calls.length, n));
+  const comeBack = async () => {
+    await setHidden(page, true);
+    await setHidden(page, false);
+  };
+  await asked(1);
+  assert.equal(await skyButton(page).count(), 0);
+
+  // 못 받았으면 5분은 다시 묻지 않는다. 인터넷이 돌아오면 바로 받는다
+  await comeBack();
+  await asked(1);
+  let give;
+  reply = () => new Promise((resolve) => (give = () => resolve(forecast())));
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await asked(2);
+
+  // 일정을 적는 시트가 열린 사이 도착: 적던 글자는 그대로이고, 뒤 화면에 날씨가 나온다
+  await page.getByRole("button", { name: "일정 추가", exact: true }).click();
+  const sheet = page.locator("dialog[open]");
+  await sheet.locator("#item-title").fill("적던 글자");
+  give();
+  await skyButton(page).waitFor({ state: "attached" });
+  assert.equal(await sheet.locator("#item-title").inputValue(), "적던 글자");
+  await sheet.getByRole("button", { name: "취소" }).click();
+  await sheet.waitFor({ state: "detached" });
+
+  // 받은 지 4시간이 지난 채 앱으로 돌아오면 새로 받는다. 그사이 카드를 끌고 있으면 놓은 뒤에 바뀐다
+  const age = (hours) => page.evaluate((h) => {
+    const all = JSON.parse(localStorage.getItem("travel-app:weather"));
+    for (const entry of Object.values(all)) entry.at -= h * 3600e3;
+    localStorage.setItem("travel-app:weather", JSON.stringify(all));
+  }, hours);
+  await age(4);
+  reply = () => new Promise((resolve) => (give = () => resolve(forecast({ warmer: 10 }))));
+  await page.reload();
+  await skyButton(page).waitFor();
+  assert.match(await skyButton(page).innerText(), /12°/, "새로 받는 동안 옛 예보가 사라졌다");
+  await asked(3);
+  const cdp = await context.newCDPSession(page);
+  const from = await middle(card(page, "커피거리").locator(".tl-title"));
+  const last = await card(page, "라멘집").boundingBox();
+  await touch(cdp, "touchStart", from);
+  await page.waitForTimeout(600);
+  await page.locator(".drag-ghost").waitFor();
+  give();
+  await stored(page, "travel-app:weather", '"max":22');
+  await page.waitForTimeout(500);
+  await touchSlide(cdp, page, from, { x: from.x, y: last.y + last.height - 4 });
+  assert.equal(await page.locator(".drag-active").count(), 1, "끄는 중에 다시 그렸다");
+  await touch(cdp, "touchEnd");
+  await page.waitForFunction(() => [...document.querySelectorAll(".tl-title")].map((el) => el.textContent).join() === "점심,라멘집,커피거리");
+  await page.waitForFunction(() => document.querySelector(".sky-btn")?.textContent.includes("22°"));
+
+  // 받지 못하면 이틀 안의 것까지 보인다
+  reply = () => null;
+  for (const [hours, seen] of [[40, 1], [20, 0]]) {
+    await age(hours);
+    await page.reload();
+    await card(page, "커피거리").waitFor();
+    assert.equal(await skyButton(page).count(), seen, `${hours}시간 더 지났다`);
+  }
+
+  // 주소를 비운 버전: 받아 둔 것이 있어도 보이지 않고 묻지 않는다
+  await context.route("**/js/config.js", (route) => route.fulfill({
+    contentType: "text/javascript; charset=utf-8", body: 'export const GOOGLE_MAPS_KEY = "";\nexport const SYNC_URL = "";\nexport const WEATHER_URL = "";\n',
+  }));
+  await age(-60);
+  const before = calls.length;
+  await page.reload();
+  await card(page, "커피거리").waitFor();
+  await asked(before);
+  assert.equal(await skyButton(page).count(), 0);
+}
+
 // ---- 두 폰 시험의 도구 ----
 // 폰 공유 창은 가짜다: 받은 글을 __shared에 모으고, __shareMode가 ok(보냄)·abort(사용자가 닫음)·denied(열리지 않음)
 async function fakeShare(context) {
@@ -1013,6 +1225,7 @@ const deviceOf = (tag) => DEVICES.find(([, t]) => t === tag)[0];
 async function otherPhone(context, tag, { standalone = false } = {}) {
   const other = await context.browser().newContext({ ...devices[deviceOf(tag)], serviceWorkers: "block" });
   other.setDefaultTimeout(WAIT);
+  await fakeWeather(other);
   await useFakeMaps(other);
   await other.grantPermissions(["clipboard-read", "clipboard-write"]);
   if (standalone) {
@@ -1368,6 +1581,7 @@ async function longPressDrag(page, context, tag) {
 
   // 노트북: 마우스로 꾹 누른 채 끌어도 옮겨진다
   const desk = await context.browser().newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
+  await fakeWeather(desk);
   try {
     await seed(desk, dragTrips());
     const dp = await desk.newPage();
@@ -2401,7 +2615,7 @@ async function useSync(context, url) {
   if (process.env.SYNC_DB) context.on("request", (r) => roomIn(r.url()) && outsideRooms.add(roomIn(r.url())));
   await context.route("**/js/config.js", (route) => route.fulfill({
     contentType: "text/javascript; charset=utf-8",
-    body: `export const GOOGLE_MAPS_KEY = "";\nexport const SYNC_URL = ${JSON.stringify(url)};\n`,
+    body: `export const GOOGLE_MAPS_KEY = "";\nexport const SYNC_URL = ${JSON.stringify(url)};\nexport const WEATHER_URL = "";\n`,
   }));
 }
 
@@ -2431,8 +2645,11 @@ const tripCard = (page, name) => page.locator(".trip-card", { hasText: name });
 /** 주소만 바꾼다(앱을 새로 열지 않는다) */
 const goto = (page, hash) => page.evaluate((to) => { location.hash = to; }, hash);
 const KEPT_NEWER = "다른 폰에서 방금 고쳐서 지우지 않았어요";
-/** 이 폰에 저장된 내용에 그 글자가 들어올 때까지 */
-const stored = (page, text) => page.waitForFunction((t) => localStorage.getItem("travel-app:v2")?.includes(t), text, { timeout: SOON });
+/** 이 폰에 저장된 내용(여행. key를 주면 그 칸)에 그 글자가 들어올 때까지 */
+const stored = (page, ...what) => {
+  const [text, key = "travel-app:v2"] = what.reverse();
+  return page.waitForFunction(([k, t]) => localStorage.getItem(k)?.includes(t), [key, text], { timeout: SOON });
+};
 /** 이 페이지가 띄우는 묻는 창의 글을 모은다. accept면 [확인]도 누른다 */
 function questions(page, { accept = false } = {}) {
   const asked = [];
@@ -3385,6 +3602,8 @@ const SCENARIOS = [
   ["예전 국내 여행", oldDomestic, { fakeMaps: true }],
   ["가고 싶은 곳", wishList, { fakeMaps: true }],
   ["가고 싶은 곳만 있는 여행", onlyWishes, { fakeMaps: true }],
+  ["날씨", weatherLine, { fakeMaps: true }],
+  ["날씨: 못 받을 때와 하던 일", weatherTrouble, { fakeMaps: true, network: true }],
   ["다른 날로 옮기기", moveToDay, { fakeMaps: true }],
   ["꾹 눌러 옮기기", longPressDrag, { fakeMaps: true }],
   ["체크리스트", checklist, { fakeMaps: true }],
@@ -3413,6 +3632,7 @@ async function scenario(browser, deviceName, tag, name, fn, { fakeMaps = false, 
     ...devices[deviceName], acceptDownloads: true, ...(fakeMaps && { serviceWorkers: "block" }),
   });
   context.setDefaultTimeout(WAIT);
+  await fakeWeather(context);
   if (fakeMaps) await useFakeMaps(context);
   const page = await context.newPage();
   const errors = [];

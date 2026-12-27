@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STORAGE_KEY, load, save, reload } from "../js/storage.js";
+import { STORAGE_KEY, load, save, reload, loadWeather, saveWeather } from "../js/storage.js";
 import { emptyState, createTrip, setNotice } from "../js/store.js";
 import { connect, share, sending, accepted, isShared } from "../js/sync/state.js";
 
@@ -162,4 +162,19 @@ test("reload gives what another window of the same phone saved, and null when no
   const old = { version: 1, trips: [{ id: "t", name: "강릉", start: "2027-02-14", end: "2027-02-14", region: "domestic", days: {} }] };
   storage.setItem(STORAGE_KEY, JSON.stringify(old));
   assert.equal(reload(storage, load(storage).state), null);
+});
+
+test("the weather is kept under its own key, apart from the trips", () => {
+  const storage = fakeStorage({});
+  assert.equal(loadWeather(storage), null);
+  saveWeather(storage, { "33.59,130.40": { at: 5, days: {} } });
+  assert.deepEqual([...storage.map.keys()], ["travel-app:weather"]);
+  assert.deepEqual(loadWeather(storage), { "33.59,130.40": { at: 5, days: {} } });
+});
+
+test("a broken weather is nothing, and a storage that refuses is no problem", () => {
+  assert.equal(loadWeather(fakeStorage({ "travel-app:weather": "{broken" })), null);
+  const refuses = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("full"); } };
+  assert.equal(loadWeather(refuses), null);
+  saveWeather(refuses, {}); // 던지지 않는다
 });

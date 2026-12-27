@@ -256,8 +256,36 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 }
 .edit-toggle.on { background: var(--primary); color: #fff; font-weight: 800; box-shadow: none; }
 /* 날 제목 줄: 'Day 1 12월 14일 (월)'과 [편집]. [편집]이 없는 빈 날도 높이가 같다 */
-.day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--tap); margin: 8px 0 6px; min-width: 0; }
+.day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 46px; margin: 7px 0 5px; min-width: 0; }
 .day-head .day-heading { margin: 0; min-width: 0; }
+/* 날씨: 날 제목 아래 한 줄(22px). 누르는 곳은 위의 날짜까지 44px. 제목과 합쳐 46px라, 날씨가 오거나 없어도 목록이 밀리지 않는다 */
+.day-title { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.sky-btn {
+  display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); margin-top: -22px; padding: 22px 8px 0 0; border: 0; background: none;
+  font: inherit; font-size: 14px; line-height: 22px; font-weight: 700; color: var(--text); white-space: nowrap; cursor: pointer;
+}
+.sky-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 10px; }
+.sky-icon { flex: none; display: inline-flex; color: #6B7280; }
+.sky-icon.sky-sun, .sky-icon.sky-partly { color: #B86E00; }
+.sky-icon.sky-rain, .sky-icon.sky-snow { color: #1C5FD4; }
+.sky-icon.sky-storm { color: #6B3FD4; }
+.sky-degrees { font-variant-numeric: tabular-nums; }
+.sky-low, .sky-chance { color: #1C5FD4; }
+.sky-high { color: #C0390B; }
+.sky-credit { margin: 14px 0 0; text-align: center; font-size: 12px; color: var(--muted); }
+.sky-credit a, .sky-note a { display: inline-block; min-height: var(--tap); line-height: var(--tap); color: inherit; text-decoration: underline; }
+/* 날씨 시트: 날마다 한 줄 */
+.sky-list { list-style: none; margin: 0; padding: 0; border-radius: 16px; background: var(--field); }
+.sky-row { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 14px; }
+.sky-row + .sky-row { border-top: 1px solid #E8DDCC; }
+.sky-day { flex: none; width: 58px; display: flex; flex-direction: column; font-size: 12px; line-height: 16px; color: var(--muted); }
+.sky-day b { font-size: 15px; line-height: 20px; font-weight: 800; color: var(--text); }
+.sky-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 700; }
+.sky-numbers { flex: none; display: flex; flex-direction: column; align-items: flex-end; font-size: 15px; line-height: 20px; font-weight: 700; }
+.sky-numbers .sky-chance { font-size: 12px; line-height: 16px; }
+.sky-none { flex: 1; text-align: right; font-size: 14px; color: var(--muted); }
+.sky-note { margin: -4px 0 -12px; text-align: center; font-size: 13px; color: var(--muted); }
+.sky-note p { margin: 0; }
 
 /* ---- 연결 링크: 링크를 눌러 열린 화면, [받은 링크 넣기] 시트, 보낼 글 시트 ---- */
 .share-text { min-height: 180px; }
@@ -304,7 +332,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .delete-choices .hint { text-align: center; margin-bottom: 6px; }
 .btn-secondary.danger { color: var(--danger); }
 .day-heading { font-size: 18px; font-weight: 800; line-height: 24px; margin: 12px 0 8px; }
-.day-heading-date { font-size: 14px; font-weight: 600; color: var(--muted); }
+.day-heading-date { font-size: 14px; line-height: 1; font-weight: 600; color: var(--muted); } /* 줄 높이를 늘리지 않게 */
 
 .notice {
   display: flex; align-items: flex-start; gap: 10px; margin: 4px 0 14px;

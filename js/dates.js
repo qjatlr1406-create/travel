@@ -126,6 +126,14 @@ export function nextRange({ start, end }, date) {
   return { start, end: date };
 }
 
+/** 언제였는지: "오늘 09:05", "어제 21:10", "12월 26일 (토) 21:10". 폰의 현지 시각으로 */
+export function formatWhen(ms, now = new Date()) {
+  const at = new Date(ms);
+  const days = daysBetween(todayStr(at), todayStr(now));
+  const day = days === 0 ? "오늘" : days === 1 ? "어제" : formatLongDay(todayStr(at));
+  return `${day} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}
+
 /** "Day 2로", "Day 3으로": 숫자를 읽은 끝소리에 맞춘 조사(로/으로). 끝자리 3(삼)·6(육)·0(십)이면 받침이 있어 '으로' */
 export function dayTo(n) {
   return `Day ${n}${[0, 3, 6].includes(n % 10) ? "으로" : "로"}`;
