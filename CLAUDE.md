@@ -37,8 +37,8 @@
 | 가타카나 | `/katakana/` | `katakana:` | `katakana-v<n>` |
 
 ## 고쳐 올릴 때
-- `sw.js`의 `CACHE_VERSION`을 올린다(`v7` → `v8` …). 새 파일은 `FILES`에 넣는다.
-- 저장소는 `js/storage.js`에서만 쓴다.
+- `sw.js`의 `CACHE_VERSION`을 올린다(`v8` → `v9` …). 새 파일은 `FILES`에 넣는다.
+- 폰의 저장소(localStorage)는 `js/storage.js`에서만 쓴다.
 - 검사 네 개를 돌린다.
   ```bash
   npm test
@@ -46,6 +46,19 @@
   node e2e/sw-update.cjs
   node e2e/neighbors.cjs
   ```
+
+## 같이 보기(두 폰 자동 연동)
+설계는 `docs/superpowers/specs/2026-12-27-trip-sync-design.md`, 코드는 `js/sync/`에 있다.
+- 인터넷 저장소(Firebase Realtime Database)는 `js/sync/client.js`에서만 부른다. SDK는 쓰지 않는다(`travel-app:`로 시작하지 않는 저장 키를 만들어 R3에 어긋난다).
+- 저장소 규칙의 원본은 `firebase/database.rules.json`이다. 바꾸면 사용자가 Firebase 콘솔에 다시 게시해야 한다. 게시하기 전에는 새 규칙에 기대는 앱을 올리지 않는다.
+- 문제가 생기면 `js/config.js`의 `SYNC_URL`을 비워 새 버전을 올린다. 연동만 꺼지고 여행은 폰에 그대로 있다.
+- 화면에서 여행을 고칠 때는 `edited(trip, …)`로 고친 것을 `commit`(화면을 옮길 때는 `keep`)에 넘긴다. 그래야 보고 있는 사이 다른 폰이 고친 것이 남고, 고친 것이 다른 폰으로 간다.
+- 여행에 새 칸을 더할 때
+  - 값 하나짜리 칸은 `merge.js`가 알아서 합친다. 목록이면 번호(id)로 합치는 코드를 `merge.js`에 더한다. 안 그러면 두 사람이 따로 더한 것 중 한쪽이 사라진다.
+  - 날(`days`의 한 칸)에 더하는 칸은 `store.js`의 `normalizeTrip`이 버리므로 거기도 고친다.
+  - 옛 버전이 읽으면 안 되게 모양을 바꾸면 `seal.js`의 `FORMAT`을 올린다. 옛 버전은 모르는 형식을 덮어쓰지 않고 새 버전을 받으라고 알린다.
+- 합치기나 맞추기 규칙을 고치면 `tests/sync-random.test.js`의 씨앗을 더 많이 돌려 본다. 실패한 씨앗 하나만 다시: `SEED=17 TZ=Asia/Seoul node --test tests/sync-random.test.js`
+- 연결 링크(`#/j/…`)는 비밀이다. 문서, 커밋, 시험에 진짜 링크를 적지 않는다.
 
 ## 올리기
 - 이 세션의 작업 브랜치에 먼저 올린다.

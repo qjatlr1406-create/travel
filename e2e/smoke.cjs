@@ -2336,8 +2336,14 @@ async function syncStore() {
   return { db, ...(await serve(db)) };
 }
 
+const outsideRooms = new Set(); // SYNC_DB의 저장소에 만든 방들. 시나리오가 도중에 실패해도 끝날 때 지운다
+const roomIn = (url) => /\/rooms\/([0-9a-f]{32})\b/.exec(url)?.[1];
+/** 저장소를 직접 부른다. 앱과 같은 길로 가게 브라우저 안에서 한다 */
+const askStore = (page, url, method = "GET") => page.evaluate(async ([to, m]) => (await fetch(to, { method: m })).json(), [url, method]);
+
 /** 앱이 이 저장소를 쓰게 한다. 빈 주소는 연동을 끈 버전과 같다 */
 async function useSync(context, url) {
+  if (process.env.SYNC_DB) context.on("request", (r) => roomIn(r.url()) && outsideRooms.add(roomIn(r.url())));
   await context.route("**/js/config.js", (route) => route.fulfill({
     contentType: "text/javascript; charset=utf-8",
     body: `export const GOOGLE_MAPS_KEY = "";\nexport const SYNC_URL = ${JSON.stringify(url)};\n`,
@@ -2721,7 +2727,7 @@ async function joinProblems(page, context, tag) {
       const { findJoin, openRoom } = await import("./js/sync/seal.js");
       return { room: (await openRoom(findJoin(link).secret)).room };
     }, linkOfC);
-    const phonesOf = async () => Object.keys(await (await fetch(`${store.url}/rooms/${room}/phones.json`)).json() ?? {});
+    const phonesOf = async () => Object.keys(await askStore(page, `${store.url}/rooms/${room}/phones.json`) ?? {});
     for (let i = 0; i < 30 && !(await phonesOf()).length; i++) await page.waitForTimeout(100);
     assert.equal((await phonesOf()).length, 1, "보내자마자 앱을 나가면 방이 없다");
     await setHidden(c.page, false);
@@ -2811,6 +2817,27 @@ async function syncWhileBusy(page, context, tag) {
     await pack.pressSequentially("기");
     await pack.evaluate((el) => el.blur());
     await checkSection(page, "buy").locator(".check-row", { hasText: "감자" }).waitFor({ timeout: 2000 });
+    assert.equal(await pack.inputValue(), "우산 챙기");
+
+    // 안드로이드는 뒤로 가기로 자판을 내려도 칸에 커서가 남는다. 자판이 떠 있는 동안은 그대로 두고, 내리면 상대가 적은 것을 보인다
+    const keyboard = (up) => page.evaluate((shown) => {
+      const full = document.documentElement.clientHeight;
+      Object.defineProperty(visualViewport, "height", { configurable: true, get: () => (shown ? full - 280 : full) });
+      visualViewport.dispatchEvent(new Event("resize"));
+    }, up);
+    await pack.click();
+    await keyboard(true);
+    await b.page.locator("#check-text-buy").fill("양파");
+    await b.page.locator("#check-text-buy").press("Enter");
+    await stored(page, "양파");
+    await page.waitForTimeout(800);
+    assert.ok(await hasFocus(pack), "자판이 떠 있는데 커서가 사라졌다");
+    await keyboard(false);
+    await keyboard(true); // 자판이 잠깐 깜빡인 것은 내린 것이 아니다
+    await page.waitForTimeout(500);
+    assert.ok(await hasFocus(pack), "자판이 깜빡였다고 커서를 뺐다");
+    await keyboard(false);
+    await checkSection(page, "buy").locator(".check-row", { hasText: "양파" }).waitFor({ timeout: 2000 });
     assert.equal(await pack.inputValue(), "우산 챙기");
 
     // 카드를 끄는 중: 끌기가 끝난 뒤 둘 다 반영된다
@@ -3042,6 +3069,16 @@ async function scenario(browser, deviceName, tag, name, fn, { fakeMaps = false, 
       await browser.close();
     }
   }));
+  if (outsideRooms.size) {
+    const browser = await chromium.launch();
+    const page = await browser.newPage();
+    await page.goto(`${BASE}icons/icon.svg`);
+    const url = (room) => `${process.env.SYNC_DB}/rooms/${room}.json`;
+    for (const room of outsideRooms) await askStore(page, url(room), "DELETE");
+    const left = await Promise.all([...outsideRooms].map((room) => askStore(page, url(room))));
+    console.log(left.every((v) => v === null) ? `시험용 방 ${left.length}개를 지웠다` : "시험용 방이 남아 있다");
+    await browser.close();
+  }
   console.log(ok ? "ALL PASS" : "SOME FAILED");
   process.exit(ok ? 0 : 1);
 })();

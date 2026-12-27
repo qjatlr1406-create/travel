@@ -117,6 +117,8 @@ const LIVE_SCREENS = ["list", "trip", "checklist", "sync"];
 const SETTLE_MS = 300; // 손을 떼면 누르기(click)가 지나갈 때까지, 칸을 떠나면 다음 칸으로 갈 때까지 기다린다
 let stale = false; // 화면보다 새로운 내용이 있다
 let pressing = false; // 누르고 있다(카드를 끄는 중일 수도 있다)
+let keyboardUp = false; // 화면 자판이 떠 있다
+let putAway = false; // 자판만 내렸다: 안드로이드는 뒤로 가기로 자판을 내려도 적던 칸에 커서가 남는다
 let lastTouch = 0;
 let drawTimer = null;
 
@@ -129,14 +131,14 @@ function refresh() {
 
 function drawWhenIdle() {
   clearTimeout(drawTimer);
-  const typing = app.contains(document.activeElement) && document.activeElement.matches("input[type=text], textarea");
+  const typing = !putAway && app.contains(document.activeElement) && document.activeElement.matches("input[type=text], textarea");
   if (!stale || pressing || typing || !LIVE_SCREENS.includes(parseRoute().name)) return; // 하던 일이 끝나면 다시 불린다
   const wait = lastTouch + SETTLE_MS - performance.now();
   if (wait > 0) drawTimer = setTimeout(drawWhenIdle, wait);
   else render();
 }
 
-/** 손을 뗐거나, 칸을 떠났거나, 화면을 밀었다 */
+/** 손을 뗐거나, 칸을 떠났거나, 자판을 내렸거나, 화면을 밀었다 */
 function touched() {
   lastTouch = performance.now();
   if (stale) drawWhenIdle();
@@ -1634,6 +1636,16 @@ for (const type of ["pointerup", "pointercancel"]) {
   }, true);
 }
 document.addEventListener("focusout", touched, true);
+document.addEventListener("focusin", () => {
+  putAway = false;
+});
+window.visualViewport?.addEventListener("resize", () => {
+  const up = visualViewport.height * visualViewport.scale < document.documentElement.clientHeight - 100;
+  if (up === keyboardUp) return;
+  keyboardUp = up;
+  putAway = !up;
+  touched();
+});
 document.addEventListener("scroll", touched, { capture: true, passive: true });
 
 // 화면이 보이는 동안만 다른 폰의 소식을 듣는다
