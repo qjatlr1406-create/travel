@@ -10,6 +10,7 @@ const BASE = process.argv[2] || "http://localhost:8123/";
 // 이름에 이 글자가 든 시나리오만 돌린다(쉼표로 여럿). 고치는 동안 빨리 보려고
 const ONLY = process.env.ONLY ? process.env.ONLY.split(",") : null;
 const JOBS = Number(process.env.JOBS ?? 4); // 한 번에 돌리는 수
+const WAIT = Number(process.env.WAIT ?? 30000); // 보일 때까지 기다리는 시간(ms). 고치는 동안 실패를 빨리 보려면 줄인다
 const SHOTS = path.join(__dirname, "shots");
 fs.mkdirSync(SHOTS, { recursive: true });
 
@@ -45,11 +46,10 @@ async function pickPeriod(page, start, end) {
   await cal.waitFor({ state: "detached" });
 }
 
-async function fillTrip(page, { name, start, end, region }) {
+async function fillTrip(page, { name, start, end }) {
   await page.locator("#trip-name").fill(name);
   await pickPeriod(page, start, end);
-  await page.locator(".seg", { hasText: region === "domestic" ? "국내" : "해외" }).click();
-  await page.getByRole("button", { name: "저장" }).click();
+  await page.getByRole("button", { name: "저장", exact: true }).click();
 }
 
 // ---- Task 5: 목록과 여행 설정 ----
@@ -59,9 +59,15 @@ async function listAndTripForm(page, tag) {
   await page.getByRole("button", { name: "새 여행" }).click();
   await page.waitForURL(/#\/new$/);
 
+  // 국내·해외는 고르지 않는다(v9). 연결한 폰이 없으면 고르는 칸(.seg)이 하나도 없다
+  await page.locator("#trip-name").waitFor();
+  assert.equal(await page.locator(".form .seg").count(), 0);
+  assert.doesNotMatch(await page.locator(".form").innerText(), /국내|해외/);
+  assert.deepEqual(await page.locator(".form .field").evaluateAll((els) => els.map((el) => (el.querySelector("legend") ?? el).firstChild.textContent)),
+    ["여행 이름", "여행 기간", "여행지 (선택)"]);
+
   // 기간 없이 저장하면 알려 준다
   await page.locator("#trip-name").fill("강릉 1박");
-  await page.locator(".seg", { hasText: "국내" }).click();
   assert.equal(await page.locator("#trip-period .period-value").innerText(), "날짜를 골라 주세요");
   await page.getByRole("button", { name: "저장" }).click();
   await seen(page, "시작일과 종료일을 입력해 주세요");
@@ -88,14 +94,10 @@ async function listAndTripForm(page, tag) {
   await page.waitForURL(/#\/$/);
   const card = page.locator(".trip-card", { hasText: "강릉 1박" });
   await card.waitFor();
-  const cardText = await card.innerText();
-  assert.match(cardText, /국내/);
+  assert.doesNotMatch(await card.innerText(), /국내|해외/);
   assert.equal(await card.locator(".trip-period").innerText(), "2027.2.14(일) – 2.15(월) · 1박 2일");
   assert.match(await card.locator(".hero-count").innerText(), /^D-\d+$/);
-  // 국내 큰 카드: 핀 아이콘 '국내' 알약, 흰 동그라미 안 자동차
-  assert.equal(await card.locator(".hero-badge").innerText(), "국내");
-  assert.equal(await card.locator(".hero-badge svg").count(), 1);
-  assert.equal(await card.locator(".hero-vehicle").getAttribute("data-vehicle"), "car");
+  assert.equal(await card.locator(".hero-shared").count(), 0, "같이 보지 않는 여행에는 알약이 없다");
   assert.match(await page.locator(".today-line").innerText(), /^\d{1,2}월 \d{1,2}일 \([일월화수목금토]\)$/);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-list.png`) });
 
@@ -139,7 +141,7 @@ async function addItem(page, { time, title, category, place, memo }, shot) {
   if (time) await pickTime(page, time);
   await sheet.locator("#item-title").fill(title);
   if (category) await sheet.locator(".cat-tile", { hasText: category }).click();
-  if (place) await sheet.locator("#item-place").fill(place);
+  if (place) await sheet.locator("#place-q").fill(place); // 후보를 고르지 않으면 적은 글자가 장소로 남는다
   if (memo) await sheet.locator("#item-memo").fill(memo);
   if (shot) await page.screenshot({ path: shot });
   await sheet.getByRole("button", { name: "저장" }).click();
@@ -185,10 +187,10 @@ async function schedule(page, tag) {
   assert.equal(await styleOf(newSheet.getByRole("button", { name: "취소" }), "backgroundColor"), "rgb(241, 232, 218)");
   assert.equal(await styleOf(newSheet.getByRole("button", { name: "저장" }), "backgroundColor"), "rgb(43, 42, 40)");
   assert.ok(await assertTextContrast(page, "dialog[open], dialog[open] *") >= 10);
-  // 카테고리 8칸(4×2), 새 일정은 '기타'. 국내 일정에는 장소 검색이 없으니 '저절로' 안내도 없다
+  // 카테고리 8칸(4×2), 새 일정은 '기타'
   assert.deepEqual(await newSheet.locator(".cat-tile").allInnerTexts(), ["관광", "식사", "카페", "술", "쇼핑", "숙소", "이동", "기타"]);
   assert.equal(await checkedCategory(newSheet), "etc");
-  assert.equal(await newSheet.getByText("장소를 고르면 저절로 골라져요").count(), 0);
+  assert.equal(await newSheet.getByText("장소를 고르면 저절로 골라져요").count(), 1);
   assert.equal(await newSheet.getByText("상태").count(), 0, "상태 칸이 남아 있음");
   await assertTapTargets(page, "dialog[open] .cat-tile");
   await newSheet.getByRole("button", { name: "취소" }).click();
@@ -205,9 +207,9 @@ async function schedule(page, tag) {
   assert.equal(await cafe.locator(".tl-memo b, .tl-memo a").count(), 0, "메모 글은 HTML로 넣지 않는다");
   assert.equal(await cafe.locator(".tl-dot").count(), 1, "고정 장소가 없으면 번호 대신 점");
   assert.equal(await page.getByRole("button", { name: "보내기" }).count(), 0); // v9에서 뺐다: 여행은 같이 보기로 본다
-  const naver = cafe.getByRole("link", { name: "네이버 지도에서 열기" });
-  assert.equal(await naver.innerText(), "지도");
-  assert.equal(await naver.getAttribute("href"), "https://map.naver.com/p/search/" + encodeURIComponent("안목해변 & 카페 #1"));
+  const google = cafe.getByRole("link", { name: "구글 지도에서 열기" });
+  assert.equal(await google.innerText(), "지도");
+  assert.equal(await google.getAttribute("href"), "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("안목해변 & 카페 #1"));
 
   await addItem(page, { title: "점심" });
   assert.equal(await card(page, "점심").locator(".cat-chip").innerText(), "기타");
@@ -282,7 +284,7 @@ async function schedule(page, tag) {
 
   await page.getByRole("link", { name: "여행 목록" }).click();
   await page.getByRole("button", { name: "새 여행" }).click();
-  await fillTrip(page, { name: "오사카", start: "2026-12-20", end: "2026-12-23", region: "overseas" });
+  await fillTrip(page, { name: "오사카", start: "2026-12-20", end: "2026-12-23" });
   await page.waitForURL(/#\/trip\/[\w-]+/);
   await seen(page, "여행지를 정하거나 장소를 추가하면 지도가 보여요");
   // 검색 칸에 적고 후보를 고르지 않아도 적은 이름이 장소로 남고, 구글 지도 검색으로 열린다(검색하지 않으니 구글에 접속하지 않는다)
@@ -294,8 +296,6 @@ async function schedule(page, tag) {
   const osaka = card(page, "오사카성");
   await osaka.waitFor();
   assert.equal(await osaka.locator(".tl-meta").innerText(), "오사카성 천수각");
-  const google = osaka.getByRole("link", { name: "구글 지도에서 열기" });
-  assert.match(await google.getAttribute("href"), /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/);
 }
 
 // ---- 백업 ----
@@ -418,7 +418,7 @@ async function offlineApp(page, context, tag) {
   const files = [...sw.match(/const FILES = \[([\s\S]*?)\];/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
   for (const f of files) assert.equal((await page.request.get(new URL(f, BASE).href)).status(), 200, f);
 
-  // 인터넷 없이 다시 열면 목록이 보이고, 해외 여행 일정은 지도 대신 안내와 함께 줄·번호가 보인다
+  // 인터넷 없이 다시 열면 목록이 보이고, 일정 화면은 지도 대신 안내와 함께 줄·번호가 보인다
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await page.reload();
   await page.locator(".trip-card").first().waitFor();
@@ -539,7 +539,7 @@ const LONG_DAY = {
   version: 1,
   lastTripId: null,
   trips: [{
-    id: "t1", name: "긴 하루", start: "2027-03-01", end: "2027-03-01", region: "domestic",
+    id: "t1", name: "긴 하루", start: "2027-03-01", end: "2027-03-01", region: "overseas",
     days: { "2027-03-01": { notice: "", items: Array.from({ length: 14 }, (_, i) => ({
       id: `i${i}`, time: "", title: `일정 ${i + 1}`, status: "planned", memo: "", place: "", done: false,
     })) } },
@@ -570,7 +570,7 @@ async function saveFailureBanner(page, context, tag) {
   assert.ok(box.y >= 0 && box.y + box.height <= vp.height, `저장 실패 알림이 화면 밖에 있음 (y=${Math.round(box.y)})`);
 }
 
-// ---- 해외 여행: 번호·거리 배지·구글 링크 ----
+// ---- 고정한 장소: 번호·거리 배지·구글 링크 ----
 // 지도 모듈 요청을 가짜로 바꾼다. 서비스 워커가 받은 요청은 가로챌 수 없어서 이 문맥은 서비스 워커를 막는다.
 async function useFakeMaps(context) {
   await context.route("**/js/maps/google.js", (route) =>
@@ -612,7 +612,7 @@ function fukuokaTrip() {
   };
 }
 
-async function overseasTimeline(page, context, tag) {
+async function pinnedTimeline(page, context, tag) {
   await seed(context, fukuokaTrip());
   await page.goto(new URL("#/trip/t2", BASE).href);
   await card(page, "캐널시티 하카타").waitFor();
@@ -744,6 +744,66 @@ async function overseasTimeline(page, context, tag) {
   assert.equal(await page.locator(".map-area .fake-pin").count(), 0);
 }
 
+// ---- v8까지 만든 국내 여행: 지우지 않고, 다른 여행처럼 구글 지도로 보인다 ----
+// k1: 장소를 글자로만 적은 국내 여행. k2: 해외에서 장소를 고정한 뒤 국내로 바꾼 여행(핀은 숨은 채 남아 있었다)
+function domesticTrips() {
+  const item = (id, title, fields = {}) =>
+    ({ id, time: "", title, category: "etc", memo: "", place: "", done: false, pin: null, ...fields });
+  const trip = (id, name, from, items) => ({
+    id, name, start: dayFromToday(from), end: dayFromToday(from + 1), region: "domestic", dest: null,
+    checklist: [{ id: `${id}-c`, text: "우산", done: false, group: "pack" }],
+    days: { [dayFromToday(from)]: { notice: "주차는 공영주차장", items }, [dayFromToday(from + 1)]: { notice: "", items: [] } },
+  });
+  return {
+    version: 2, lastTripId: null,
+    trips: [
+      trip("k1", "강릉 여행", 5, [item("g1", "커피거리", { time: "10:00", place: "안목해변", memo: "바다 보이는 자리" }), item("g2", "점심")]),
+      trip("k2", "부산 여행", 20, [item("b1", "하카타역", { place: "하카타역", pin: { provider: "google", ...HAKATA, fetchedAt: new Date().toISOString() } })]),
+    ],
+  };
+}
+
+async function oldDomestic(page, context, tag) {
+  await seed(context, domesticTrips());
+  await page.goto(BASE + "#/");
+  await page.locator(".trip-card").first().waitFor();
+  assert.deepEqual(await tripNames(page), ["강릉 여행", "부산 여행"]);
+  assert.doesNotMatch(await page.locator(".list-view").innerText(), /국내|해외/);
+
+  // 적어 둔 것은 모두 그대로이고, [지도]는 구글 지도에서 그 이름으로 찾는다
+  await page.locator(".trip-card", { hasText: "강릉 여행" }).click();
+  await card(page, "커피거리").waitFor();
+  assert.deepEqual(await cardTitles(page), ["커피거리", "점심"]);
+  assert.equal(await card(page, "커피거리").locator(".tl-meta").innerText(), "안목해변");
+  assert.equal(await card(page, "커피거리").locator(".tl-memo").innerText(), "바다 보이는 자리");
+  assert.equal(await card(page, "커피거리").locator(".tl-time").innerText(), "10:00");
+  await page.locator(".notice", { hasText: "주차는 공영주차장" }).waitFor();
+  assert.equal(await page.locator(".trip-top a.head-btn", { hasText: "체크리스트" }).getAttribute("aria-label"), "체크리스트, 남은 것 1개");
+  assert.equal(await card(page, "커피거리").getByRole("link", { name: "구글 지도에서 열기" }).getAttribute("href"),
+    "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("안목해변"));
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-old-domestic.png`) });
+
+  // 여행지를 정하면 지도가 나온다
+  await page.locator(".map-message", { hasText: "여행지를 정하거나 장소를 추가하면 지도가 보여요" }).getByRole("link", { name: "여행지 정하기" }).click();
+  const dest = page.locator("fieldset.dest-field");
+  await searchFor(dest, "후쿠오카");
+  await dest.locator(".place-result").first().click();
+  await page.getByRole("button", { name: "저장", exact: true }).click();
+  await page.waitForFunction((c) => document.querySelector(".map-area [data-center]")?.dataset.center === c,
+    `${FUKUOKA_CITY.lat},${FUKUOKA_CITY.lng}`);
+  assert.deepEqual(await cardTitles(page), ["커피거리", "점심"]);
+
+  // 숨어 있던 고정 장소는 도로 지도에 보인다
+  await page.goto(new URL("#/trip/k2", BASE).href);
+  await page.locator('.map-area .fake-pin[data-id="b1"]').waitFor();
+  assert.equal(await card(page, "하카타역").locator(".tl-num").innerText(), "1");
+
+  // 다시 열어도 그대로 있다
+  await page.reload();
+  await card(page, "하카타역").waitFor();
+  assert.deepEqual((await storedTrips(page)).map((t) => [t.id, t.name, t.dest?.name ?? null]), [["k1", "강릉 여행", "후쿠오카시"], ["k2", "부산 여행", null]]);
+}
+
 // ---- 두 폰 시험의 도구 ----
 // 폰 공유 창은 가짜다: 받은 글을 __shared에 모으고, __shareMode가 ok(보냄)·abort(사용자가 닫음)·denied(열리지 않음)
 async function fakeShare(context) {
@@ -764,6 +824,7 @@ const deviceOf = (tag) => DEVICES.find(([, t]) => t === tag)[0];
 /** 다른 폰: 저장 공간이 따로인 새 context. standalone이면 홈 화면 앱 안처럼 보이게 한다 */
 async function otherPhone(context, tag, { standalone = false } = {}) {
   const other = await context.browser().newContext({ ...devices[deviceOf(tag)], serviceWorkers: "block" });
+  other.setDefaultTimeout(WAIT);
   await useFakeMaps(other);
   await other.grantPermissions(["clipboard-read", "clipboard-write"]);
   if (standalone) {
@@ -789,7 +850,7 @@ const PERIOD_TRIP = {
   version: 2,
   lastTripId: null,
   trips: [{
-    id: "p1", name: "강릉 겨울", start: "2027-02-14", end: "2027-02-15", region: "domestic", dest: null, checklist: [],
+    id: "p1", name: "강릉 겨울", start: "2027-02-14", end: "2027-02-15", region: "overseas", dest: null, checklist: [],
     days: {
       "2027-02-14": { notice: "", items: [] },
       "2027-02-15": { notice: "", items: [
@@ -893,11 +954,11 @@ async function tripPeriod(page, context, tag) {
 }
 
 // ---- 일정을 다른 날로 옮기기 (일정 시트의 Day 칩) ----
-// 후쿠오카(3일)에 더해, Day 칩이 옆으로 넘치는 열흘짜리 국내 여행
+// 후쿠오카(3일)에 더해, Day 칩이 옆으로 넘치는 열흘짜리 여행
 function moveTrips() {
   const data = fukuokaTrip();
   data.trips.push({
-    id: "t10", name: "열흘 여행", start: "2027-04-01", end: "2027-04-10", region: "domestic", dest: null, checklist: [],
+    id: "t10", name: "열흘 여행", start: "2027-04-01", end: "2027-04-10", region: "overseas", dest: null, checklist: [],
     days: { "2027-04-09": { notice: "", items: [] } },
   });
   return data;
@@ -1304,7 +1365,7 @@ async function checklist(page, context, tag) {
 const FUKUOKA_CITY ={ placeId: "ChIJfukuoka", name: "후쿠오카시", lat: 33.5902, lng: 130.4017 };
 
 // t3: 여행지 후쿠오카, Day 1은 장소 없는 일정 6개 뒤에 하카타역(30일 지난 핀)·점심·캐널시티(핀), Day 2는 비어 있다
-// t4: 여행지도 고정 장소도 없는 해외 여행
+// t4: 여행지도 고정 장소도 없는 여행
 function mapTrips() {
   const fresh = new Date().toISOString();
   const old = new Date(Date.now() - 40 * 86400000).toISOString();
@@ -1327,7 +1388,7 @@ function mapTrips() {
           ] },
         },
       },
-      { id: "t4", name: "아직 빈 해외 여행", start: "2026-12-20", end: "2026-12-21", region: "overseas", dest: null, days: {} },
+      { id: "t4", name: "아직 빈 여행", start: "2026-12-20", end: "2026-12-21", region: "overseas", dest: null, days: {} },
     ],
   };
 }
@@ -1460,7 +1521,6 @@ async function mapFallbacks(page, context, tag) {
   assert.equal(await card(page, "캐널시티 하카타").locator(".tl-num").count(), 1);
   // 여행 설정의 여행지 칸도 고를 수 없다는 안내만 보여 준다
   await page.goto(new URL("#/trip/t4/edit", BASE).href);
-  await page.locator(".seg", { hasText: "해외" }).waitFor();
   await page.locator(".dest-field", { hasText: "인터넷이 연결되면 여행지를 고를 수 있어요." }).waitFor();
   assert.equal(await page.locator("#place-q").count(), 0);
   await page.goto(new URL("#/trip/t3", BASE).href);
@@ -1669,11 +1729,8 @@ async function tripDestination(page, context, tag) {
   const dest = page.locator("fieldset.dest-field");
   const save = page.getByRole("button", { name: "저장", exact: true });
 
-  // 해외를 골랐을 때만 여행지 칸이 보인다
   await page.locator("#trip-name").fill("후쿠오카 가족여행");
   await pickPeriod(page, "2026-12-14", "2026-12-16");
-  assert.equal(await dest.isVisible(), false);
-  await page.locator(".seg", { hasText: "해외" }).click();
   await dest.waitFor();
   await assertInputFont(page, TEXT_INPUTS(".form"));
   assert.equal(await dest.locator("legend").innerText(), "여행지 (선택)");
@@ -1718,10 +1775,11 @@ async function tripDestination(page, context, tag) {
   });
   assert.equal(await page.locator("#trip-name").inputValue(), "후쿠오카 지도 2");
 
-  // 국내로 바꾸면 여행지 칸이 숨고, 저장하면 여행지가 지워진다
+  // [지우기]를 누르면 검색 칸이 다시 나오고, 저장하면 여행지가 없어진다
   await dest.locator(".pinned-place", { hasText: "후쿠오카시" }).waitFor();
-  await page.locator(".seg", { hasText: "국내" }).click();
-  assert.equal(await dest.isVisible(), false);
+  await dest.getByRole("button", { name: "지우기" }).click();
+  await dest.locator("#place-q").waitFor();
+  assert.equal(await dest.locator(".pinned-place").count(), 0);
   await save.click();
   await page.waitForURL(/#\/trip\/t3$/);
   const t3 = await page.evaluate(() => JSON.parse(localStorage.getItem("travel-app:v2")).trips.find((t) => t.id === "t3"));
@@ -1738,15 +1796,15 @@ function dayFromToday(n) {
 }
 
 function listTrips(heroStart) {
-  const trip = (id, name, start, end, region, extra = {}) =>
-    ({ id, name, start, end, region, dest: null, checklist: [], days: {}, ...extra });
+  const trip = (id, name, start, end, extra = {}) =>
+    ({ id, name, start, end, region: "overseas", dest: null, checklist: [], days: {}, ...extra });
   return {
     version: 2,
     lastTripId: null,
     trips: [
-      trip("p1", "오사카 가족여행", dayFromToday(-60), dayFromToday(-58), "overseas"),
-      trip("n1", "부산 주말", dayFromToday(29), dayFromToday(30), "domestic"),
-      trip("h1", "후쿠오카 여행", dayFromToday(heroStart), dayFromToday(heroStart + 2), "overseas", {
+      trip("p1", "오사카 가족여행", dayFromToday(-60), dayFromToday(-58)),
+      trip("n1", "부산 주말", dayFromToday(29), dayFromToday(30)),
+      trip("h1", "후쿠오카 여행", dayFromToday(heroStart), dayFromToday(heroStart + 2), {
         dest: { provider: "google", ...FUKUOKA_CITY, country: "일본", fetchedAt: new Date().toISOString() },
       }),
     ],
@@ -1769,7 +1827,6 @@ async function tripList(page, context, tag) {
   assert.equal(await hero.locator(".hero-sub").innerText(), "떠나기까지 3일");
   assert.match(await hero.locator(".trip-period").innerText(), PERIOD("2박 3일"));
   assert.equal(await hero.locator(".trip-dest").innerText(), "후쿠오카시 · 일본");
-  assert.match(await hero.locator(".hero-band").getAttribute("class"), /\bhero-overseas\b/);
 
   // A 다이어리: 아이보리 바탕, 모래색 [백업], 어두운 [+ 새 여행]
   const bgOf = (loc) => loc.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -1777,31 +1834,30 @@ async function tripList(page, context, tag) {
   assert.deepEqual(await page.locator(".list-top .pill-btn").allInnerTexts(), ["백업"]);
   for (const pill of await page.locator(".list-top .pill-btn").all()) assert.equal(await bgOf(pill), "rgb(241, 232, 218)");
   assert.equal(await bgOf(page.locator(".new-trip")), "rgb(43, 42, 40)");
-  // 큰 카드: 모래색 띠, 흰 동그라미 안 비행기, 지구 아이콘 '해외' 알약, D-3은 32px #C0390B
+  // 큰 카드: 모래색 띠, 흰 동그라미 안 비행기, D-3은 32px #C0390B
   assert.equal(await bgOf(hero.locator(".hero-band")), "rgb(239, 229, 211)");
   assert.equal(await bgOf(hero.locator(".hero-vehicle")), "rgb(255, 255, 255)");
-  assert.equal(await hero.locator(".hero-vehicle").getAttribute("data-vehicle"), "plane");
-  assert.equal(await hero.locator(".hero-badge").innerText(), "해외");
-  assert.equal(await hero.locator(".hero-badge svg").count(), 1);
+  assert.equal(await hero.locator(".hero-vehicle svg").count(), 1);
+  assert.equal(await hero.locator(".hero-shared").count(), 0);
   assert.deepEqual(await hero.locator(".hero-count").evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).fontSize]),
     ["rgb(192, 57, 11)", "32px"]);
 
   // 나머지 여행은 표 모양: 떼는 칸(시작 월·일), 홈 두 개, 점선, 오른쪽 D-29. 지난 여행은 '다녀옴'
-  const TICKET_SUB = (region) => new RegExp(`^(\\d{4}\\.)?\\d{1,2}\\.\\d{1,2}\\([일월화수목금토]\\) – (\\d{4}\\.)?\\d{1,2}\\.\\d{1,2}\\([일월화수목금토]\\) · ${region}$`);
+  const TICKET_SUB = /^(\d{4}\.)?\d{1,2}\.\d{1,2}\([일월화수목금토]\) – (\d{4}\.)?\d{1,2}\.\d{1,2}\([일월화수목금토]\)$/;
   const next = page.locator(".trip-card.ticket", { hasText: "부산 주말" });
   const busan = dayFromToday(29);
   assert.equal(await next.locator(".ticket-stub .ticket-month").innerText(), `${Number(busan.slice(5, 7))}월`);
   assert.equal(await next.locator(".ticket-stub .ticket-day").innerText(), String(Number(busan.slice(8, 10))));
   assert.deepEqual(await next.locator(".ticket-stub").evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]),
-    ["rgb(234, 245, 238)", "rgb(11, 122, 82)"]);
-  assert.match(await next.locator(".ticket-sub").innerText(), TICKET_SUB("국내"));
+    ["rgb(229, 238, 255)", "rgb(28, 95, 212)"]);
+  assert.match(await next.locator(".ticket-sub").innerText(), TICKET_SUB);
   assert.equal(await next.locator(".ticket-when").innerText(), "D-29");
   assert.equal(await next.locator(".ticket-notch").count(), 2);
   assert.equal(await next.locator(".ticket-main").evaluate((el) => getComputedStyle(el).borderLeftStyle), "dashed");
   const past = page.locator(".trip-card.ticket", { hasText: "오사카 가족여행" });
   assert.match(await past.getAttribute("class"), /\bpast\b/);
   assert.equal(await bgOf(past.locator(".ticket-stub")), "rgb(241, 232, 218)");
-  assert.match(await past.locator(".ticket-sub").innerText(), TICKET_SUB("해외"));
+  assert.match(await past.locator(".ticket-sub").innerText(), TICKET_SUB);
   assert.equal(await past.locator(".ticket-when").innerText(), "다녀옴");
 
   // 큰 카드·표 카드의 모든 글자는 제 바탕과 대비 4.5:1 이상
@@ -1839,7 +1895,7 @@ const TIME_TRIP = {
   version: 2,
   lastTripId: null,
   trips: [{
-    id: "tw", name: "시간 시험", start: "2027-03-01", end: "2027-03-01", region: "domestic", dest: null, checklist: [],
+    id: "tw", name: "시간 시험", start: "2027-03-01", end: "2027-03-01", region: "overseas", dest: null, checklist: [],
     days: { "2027-03-01": { notice: "", items: [] } },
   }],
 };
@@ -1861,7 +1917,7 @@ async function timeWheel(page, context, tag) {
   // 일정 시트 순서: 장소 → 제목 → 날짜·시간 → 카테고리 → 메모
   await addButton.click();
   await timeBtn.waitFor();
-  const tops = await page.evaluate(() => ["#item-place", "#item-title", "#item-time-btn", ".cat-grid", "#item-memo"]
+  const tops = await page.evaluate(() => ["#place-q", "#item-title", "#item-time-btn", ".cat-grid", "#item-memo"]
     .map((sel) => document.querySelector(`dialog[open] ${sel}`).getBoundingClientRect().top));
   assert.deepEqual([...tops].sort((a, b) => a - b), tops, `일정 시트 순서가 다름: ${tops}`);
 
@@ -2039,13 +2095,13 @@ async function useSync(context, url) {
   }));
 }
 
-/** 이틀짜리 국내 여행 셋: 곧 떠나는 '강릉 주말'(큰 카드, days일), '제주', 끝까지 켜지 않는 '비밀 여행' */
+/** 이틀짜리 여행 셋: 곧 떠나는 '강릉 주말'(큰 카드, days일), '제주', 끝까지 켜지 않는 '비밀 여행' */
 function syncTrips(days = 2) {
   const item = (id, title, over = {}) => ({ id, time: "", title, category: "etc", memo: "", place: "", done: false, pin: null, ...over });
   const trip = (id, name, from, items, length = 2) => {
     const dates = Array.from({ length }, (_, i) => dayFromToday(from + i));
     return {
-      id, name, start: dates[0], end: dates.at(-1), region: "domestic", dest: null, checklist: [],
+      id, name, start: dates[0], end: dates.at(-1), region: "overseas", dest: null, checklist: [],
       days: Object.fromEntries(dates.map((date, i) => [date, { notice: "", items: i ? [] : items }])),
     };
   };
@@ -2303,7 +2359,6 @@ async function shareTrips(page, context, tag) {
       document.querySelector("#trip-start").value = start;
       document.querySelector("#trip-end").value = end;
     }, [dayFromToday(20), dayFromToday(21)]);
-    await b.page.locator(".seg", { hasText: "국내" }).click();
     await b.page.locator(".share-field .seg", { hasText: "같이 보기" }).click();
     await b.page.getByRole("button", { name: "저장", exact: true }).click();
     await b.page.locator(".trip-view").waitFor();
@@ -2318,7 +2373,7 @@ async function shareTrips(page, context, tag) {
     await setSharing(page, "t-jeju", "같이 보기");
     await tripCard(b.page, "제주").waitFor({ timeout: SOON });
     await goto(page, "#/");
-    assert.match(await tripCard(page, "제주").locator(".ticket-sub").innerText(), / · 국내 · 같이 보기$/);
+    assert.match(await tripCard(page, "제주").locator(".ticket-sub").innerText(), /\) · 같이 보기$/);
     assert.doesNotMatch(await tripCard(page, "비밀 여행").innerText(), /같이 보기/);
     await goto(page, "#/trip/t-jeju/edit");
     await page.getByRole("button", { name: "여행 삭제", exact: true }).click();
@@ -2883,7 +2938,8 @@ const SCENARIOS = [
   ["여행 목록", tripList],
   ["시간 바퀴", timeWheel],
   ["여행 기간", tripPeriod],
-  ["해외 여행 일정", overseasTimeline, { fakeMaps: true }],
+  ["고정한 장소", pinnedTimeline, { fakeMaps: true }],
+  ["예전 국내 여행", oldDomestic, { fakeMaps: true }],
   ["다른 날로 옮기기", moveToDay, { fakeMaps: true }],
   ["꾹 눌러 옮기기", longPressDrag, { fakeMaps: true }],
   ["체크리스트", checklist, { fakeMaps: true }],
@@ -2908,6 +2964,7 @@ async function scenario(browser, deviceName, tag, name, fn, { fakeMaps = false, 
   const context = await browser.newContext({
     ...devices[deviceName], acceptDownloads: true, ...(fakeMaps && { serviceWorkers: "block" }),
   });
+  context.setDefaultTimeout(WAIT);
   if (fakeMaps) await useFakeMaps(context);
   const page = await context.newPage();
   const errors = [];

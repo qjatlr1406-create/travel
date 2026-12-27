@@ -1,4 +1,4 @@
-// 장소 검색 부품(일정 시트, 해외): 검색 칸, 작은 지도의 번호 핀, 후보 목록. 하나를 고르면 onPick(place).
+// 장소 검색 부품(일정 시트와 여행지): 검색 칸, 작은 지도의 번호 핀, 후보 목록. 하나를 고르면 onPick(place).
 // 글자를 칠 때마다 찾지 않고 [검색]이나 키보드의 검색 키를 누를 때만 찾는다(구글 요금 아끼기).
 import { searchPlaces } from "./maps/google.js";
 import { ensureMaps, miniMap } from "./mapPanel.js";

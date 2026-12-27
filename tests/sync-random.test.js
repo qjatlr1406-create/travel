@@ -25,7 +25,7 @@ function dice(seed) {
 
 const item = (id) => ({ id, time: "", title: id, category: "etc", memo: "", place: "", done: false, pin: null });
 const makeTrip = (id) => ({
-  id, name: id, start: DAYS[0], end: DAYS[2], region: "domestic", dest: null,
+  id, name: id, start: DAYS[0], end: DAYS[2], region: "overseas", dest: null,
   checklist: ["c1", "c2"].map((c) => ({ id: `${id}-${c}`, text: c, done: false, group: "etc" })),
   days: { [DAYS[0]]: { notice: "", items: ["a", "b"].map((i) => item(`${id}-${i}`)) }, [DAYS[1]]: { notice: "", items: [item(`${id}-c`)] }, [DAYS[2]]: { notice: "", items: [] } },
   wishes: [item(`${id}-w`)],

@@ -8,7 +8,7 @@ import { emptyState, createTrip, addItem, addCheck, getTrip } from "../js/store.
 const BASE = "https://qjatlr1406-create.github.io/travel/";
 
 function sampleTrip() {
-  let { state, trip } = createTrip(emptyState(), { name: "오사카 🌸", start: "2027-04-03", end: "2027-04-05", region: "overseas" });
+  let { state, trip } = createTrip(emptyState(), { name: "오사카 🌸", start: "2027-04-03", end: "2027-04-05" });
   state = addItem(state, trip.id, "2027-04-03", { title: "이치란", category: "food", memo: "현금만" }).state;
   state = addCheck(state, trip.id, "여권", "pack");
   return getTrip(state, trip.id);
@@ -61,10 +61,17 @@ test("a newer format, or something that is not a trip this version knows, does n
   const { seal, open } = await openRoom(newSecret());
   const body = await seal(trip.id, { trip, from: {} });
   assert.equal(await open(trip.id, body.replace(/^1\./, "2.")), null);
-  for (const odd of [{ ...trip, region: "space" }, { ...trip, id: "someone-else" }, null]) {
+  for (const odd of [{ ...trip, start: "2027-04-31" }, { ...trip, id: "someone-else" }, null]) {
     assert.equal(await open(trip.id, await seal(trip.id, { trip: odd, from: {} })), null);
   }
   assert.equal(await open(trip.id, await seal(trip.id, null)), null);
+});
+
+test("a domestic trip from a phone on v8 opens like any other trip", async () => {
+  const trip = sampleTrip();
+  const { seal, open } = await openRoom(newSecret());
+  const body = await seal(trip.id, { trip: { ...trip, region: "domestic" }, from: {} });
+  assert.deepEqual(await open(trip.id, body), { trip, from: {} });
 });
 
 test("secrets and numbers are random and fit where they are used", () => {

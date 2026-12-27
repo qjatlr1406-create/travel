@@ -1,34 +1,28 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emptyState, createTrip, addItem, mapUrl, mapLabel, exportJson, importJson, backupFileName } from "../js/store.js";
+import { emptyState, createTrip, addItem, mapUrl, exportJson, importJson, backupFileName } from "../js/store.js";
 
-test("mapUrl for overseas uses Google Maps search with the place encoded", () => {
-  assert.equal(
-    mapUrl("overseas", "오사카성"),
-    "https://www.google.com/maps/search/?api=1&query=%EC%98%A4%EC%82%AC%EC%B9%B4%EC%84%B1",
-  );
+const SEARCH = "https://www.google.com/maps/search/?api=1&query=";
+
+test("mapUrl opens Google Maps search with the place encoded", () => {
+  assert.equal(mapUrl("오사카성"), `${SEARCH}%EC%98%A4%EC%82%AC%EC%B9%B4%EC%84%B1`);
 });
 
-test("mapUrl for domestic uses Naver Map and survives &, # and spaces", () => {
+test("mapUrl survives &, # and spaces", () => {
   const place = "스타벅스 강남R점 & 카페 #2";
-  const url = mapUrl("domestic", place);
-  assert.equal(url, "https://map.naver.com/p/search/" + encodeURIComponent(place));
-  const tail = url.slice("https://map.naver.com/p/search/".length);
-  assert.doesNotMatch(tail, /[&# ]/);
+  const url = mapUrl(place);
+  assert.equal(url, SEARCH + encodeURIComponent(place));
+  assert.doesNotMatch(url.slice(SEARCH.length), /[&# ]/);
 });
 
 test("mapUrl is null for an empty or blank place", () => {
-  assert.equal(mapUrl("domestic", "   "), null);
-  assert.equal(mapUrl("overseas", ""), null);
-});
-
-test("mapLabel names the map app for the region", () => {
-  assert.equal(mapLabel("domestic"), "네이버 지도");
-  assert.equal(mapLabel("overseas"), "구글 지도");
+  assert.equal(mapUrl("   "), null);
+  assert.equal(mapUrl(""), null);
+  assert.equal(mapUrl(undefined), null);
 });
 
 test("exportJson then importJson gives back the same state", () => {
-  let { state, trip } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15", region: "domestic" });
+  let { state, trip } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15" });
   state = addItem(state, trip.id, "2027-02-14", { title: "카페", place: "안목해변" }).state;
   assert.deepEqual(importJson(exportJson(state)), state);
 });
@@ -125,6 +119,15 @@ test("importJson keeps a destination's country and drops one that is not text", 
   assert.deepEqual(importJson(v2With({}, { dest: { ...dest, country: 3 } })).trips[0].dest, dest);
 });
 
+test("importJson keeps a domestic trip saved by an older version and reads it like any other trip", () => {
+  const place = { place: "안목해변 & 카페 #1", memo: "주차는 뒤쪽" };
+  const [trip] = importJson(v2With(place, { name: "강릉", region: "domestic" })).trips;
+  const [same] = importJson(v2With(place, { name: "강릉", region: "overseas" })).trips;
+  assert.equal(trip.region, "overseas");
+  assert.deepEqual(trip, same);
+  assert.equal(trip.days["2026-12-20"].items[0].place, "안목해변 & 카페 #1");
+});
+
 test("importJson keeps every item whatever its status and fills the category", () => {
   const items = [
     { id: "a", title: "하카타역", status: "confirmed", pin: { ...PIN, group: "food" } },
@@ -149,7 +152,7 @@ test("importJson drops a broken destination but keeps the trip", () => {
 });
 
 test("a backup file never carries the connection secret", () => {
-  const { state } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15", region: "domestic" });
+  const { state } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15" });
   const text = exportJson({ ...state, sync: { secret: "abcdefghijklmnopqrstuv", phone: "me", trips: {} } });
   assert.ok(!text.includes("abcdefghijklmnopqrstuv") && !text.includes("sync"));
   assert.deepEqual(importJson(text), state);

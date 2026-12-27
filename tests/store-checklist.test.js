@@ -7,7 +7,7 @@ import {
 
 function setup() {
   const { state, trip } = createTrip(emptyState(), {
-    name: "후쿠오카", start: "2026-12-14", end: "2026-12-16", region: "overseas",
+    name: "후쿠오카", start: "2026-12-14", end: "2026-12-16",
   });
   return { state, tripId: trip.id };
 }

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { STORAGE_KEY, load, save, reload } from "../js/storage.js";
 import { emptyState, createTrip, setNotice } from "../js/store.js";
-import { connect, share, sending, isShared } from "../js/sync/state.js";
+import { connect, share, sending, accepted, isShared } from "../js/sync/state.js";
 
 function fakeStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
@@ -20,7 +20,7 @@ test("STORAGE_KEY is travel-app:v2", () => {
 });
 
 test("what the previous version saved is carried over once, and never written to", () => {
-  const { state: old, trip } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15", region: "domestic" });
+  const { state: old, trip } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15" });
   const raw = JSON.stringify(old);
   const storage = fakeStorage({ [OLD_KEY]: raw });
   assert.deepEqual(load(storage), { state: old, warning: null });
@@ -47,7 +47,7 @@ test("load with nothing saved gives an empty state and no warning", () => {
 
 test("save then load round-trips the state", () => {
   const storage = fakeStorage();
-  const { state } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15", region: "domestic" });
+  const { state } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15" });
   assert.equal(save(storage, state), true);
   assert.deepEqual(load(storage), { state, warning: null });
 });
@@ -99,7 +99,7 @@ test("load upgrades data saved by the first version", () => {
 
 /** 연결하고 여행 하나를 같이 보기로 켜서 올리는 중인 상태 */
 function connected() {
-  const { state, trip } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15", region: "domestic" });
+  const { state, trip } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15" });
   return { state: sending(share(connect(state, "abcdefghijklmnopqrstuv", "me"), trip.id), trip.id, "x").state, id: trip.id };
 }
 
@@ -109,6 +109,18 @@ test("the connection and what was last synced are saved together with the trips"
   save(storage, state);
   assert.deepEqual(load(storage), { state, warning: null });
   assert.deepEqual([...storage.map.keys()], [STORAGE_KEY], "새 저장 키를 만들지 않는다");
+});
+
+test("a domestic trip that v8 shared is read the same everywhere, so nothing looks edited after the update", () => {
+  // 여행, 마지막으로 맞춘 내용(base), 올리던 것(sent)이 모두 국내인 v8의 상태
+  const { state, id } = connected();
+  const [{ rev }] = state.sync.trips[id].sent;
+  const synced = accepted(state, id, { rev, trip: state.trips[0], from: { me: rev } });
+  for (const now of [state, synced]) {
+    const v8 = JSON.stringify(now).replaceAll('"region":"overseas"', '"region":"domestic"');
+    assert.equal(v8.split('"region":"domestic"').length, 3, "여행과 맞춘 기록 하나");
+    assert.deepEqual(load(fakeStorage({ [STORAGE_KEY]: v8 })).state, now);
+  }
 });
 
 test("a damaged connection is dropped but the trips stay", () => {

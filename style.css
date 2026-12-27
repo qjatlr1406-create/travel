@@ -16,10 +16,8 @@
   --primary-text: #2B2A28; /* 글자 버튼도 어두운 굵은 글자 */
   --accent: #C0390B; /* D-day(흰 바탕 5.5:1) */
   --danger: #C92A2A; /* 아이보리 위 5:1 */
-  --domestic: #0B7A52;
-  --domestic-soft: #EAF5EE; /* 진한 초록 글자 4.8:1 */
-  --overseas: #1C5FD4;
-  --overseas-soft: #E5EEFF; /* 진한 파랑 글자 5:1 */
+  --blue: #1C5FD4;
+  --blue-soft: #E5EEFF; /* 진한 파랑 글자 5:1 */
   --notice-bg: #FFF3C4;
   --notice-line: #FFF3C4;
   --notice-text: #7A5D00; /* 안내 상자 위 5.6:1 */
@@ -96,7 +94,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .trip-card:focus-visible { outline: none; box-shadow: var(--focus); }
 .trip-name { overflow-wrap: anywhere; }
 
-/* 큰 카드: 모래색 띠(점선 길·물결·양 끝 점), 가운데 흰 동그라미 안 탈것, 왼쪽 위 흰 알약 */
+/* 큰 카드: 모래색 띠(점선 길·물결·양 끝 점), 가운데 흰 동그라미 안 비행기, 오른쪽 위 '같이 보기' 흰 알약 */
 .trip-card.hero { border-radius: 24px; overflow: hidden; }
 .hero-band { position: relative; height: 120px; background: #EFE5D3; }
 .hero-art { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -105,12 +103,11 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   background: #fff; color: var(--text); box-shadow: 0 2px 8px rgba(60, 40, 20, .14);
   display: flex; align-items: center; justify-content: center;
 }
-.hero-vehicle[data-vehicle="plane"] svg { transform: rotate(90deg); } /* 길을 따라 오른쪽으로 난다 */
-.hero-badge {
-  position: absolute; left: 14px; top: 14px; height: 28px; padding: 0 10px; border-radius: 999px;
+.hero-vehicle svg { transform: rotate(90deg); } /* 길을 따라 오른쪽으로 난다 */
+.hero-shared {
+  position: absolute; right: 14px; top: 14px; height: 28px; padding: 0 10px; border-radius: 999px;
   display: inline-flex; align-items: center; gap: 4px; background: #fff; color: var(--text); font-size: 12px; font-weight: 800;
 }
-.hero-shared { left: auto; right: 14px; } /* 오른쪽 위: 같이 보기 */
 .hero-body { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 16px 18px 18px; }
 .hero-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .hero-body .trip-name { font-size: 22px; line-height: 28px; font-weight: 800; letter-spacing: -0.01em; }
@@ -124,11 +121,9 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 /* 나머지 여행: 표 모양. 떼는 칸(시작 월·일)과 본문 사이에 위아래 반원 홈과 세로 점선 */
 .trip-card.ticket { position: relative; display: flex; align-items: stretch; min-height: 84px; }
 .ticket-stub {
-  flex: none; width: 68px; border-radius: 20px 0 0 20px;
+  flex: none; width: 68px; border-radius: 20px 0 0 20px; background: var(--blue-soft); color: var(--blue);
   display: flex; flex-direction: column; align-items: center; justify-content: center;
 }
-.ticket-region-domestic { background: var(--domestic-soft); color: var(--domestic); }
-.ticket-region-overseas { background: var(--overseas-soft); color: var(--overseas); }
 .ticket-month { font-size: 12px; line-height: 16px; font-weight: 700; }
 .ticket-day { font-size: 22px; line-height: 26px; font-weight: 900; font-variant-numeric: tabular-nums; }
 .ticket-notch { position: absolute; left: 62px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg); }
@@ -445,7 +440,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 }
 .map-message span { flex: 1; }
 
-/* ---- 지도 판 (해외 여행): 위는 지도, 아래는 끌어 올리는 일정 판 ---- */
+/* ---- 지도 판: 위는 지도, 아래는 끌어 올리는 일정 판 ---- */
 /* 판 높이는 머리줄 아래 높이의 40% / 65% / 100%(app.js SHEET_SHARE와 같다) */
 .trip-view.has-map {
   --below-top: calc(100% - 60px - env(safe-area-inset-top));
@@ -554,7 +549,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .sheet-buttons .btn { flex: 1; min-height: 54px; }
 .segmented.four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 
-/* ---- 장소 검색과 고정 (일정 시트, 해외) ---- */
+/* ---- 장소 검색과 고정 (일정 시트, 여행지) ---- */
 .place-editor, .place-search { display: flex; flex-direction: column; gap: 8px; }
 .place-editor { font-size: 16px; font-weight: 400; color: var(--text); } /* 여행 설정의 .field 안에서도 시트와 같은 글자 */
 .field-label { font-size: 14px; color: var(--muted); font-weight: 600; }
@@ -661,7 +656,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .cal-week { height: 30px; line-height: 30px; font-size: 13px; font-weight: 700; color: var(--muted); }
 .cal-grid { row-gap: 2px; }
 .cal-week .sun, .cal-day.sun { color: #B92525; } /* 일요일 빨강: 판 6.2:1, 모래색 띠 위 5.2:1 */
-.cal-week .sat, .cal-day.sat { color: var(--overseas); } /* 토요일 파랑: 판 5.7:1, 모래색 띠 위 4.9:1 */
+.cal-week .sat, .cal-day.sat { color: var(--blue); } /* 토요일 파랑: 판 5.7:1, 모래색 띠 위 4.9:1 */
 /* 칸 뒤의 모래색 띠: 사이 칸은 꽉, 시작은 오른쪽 반, 끝은 왼쪽 반 */
 .cal-cell { height: 46px; display: flex; align-items: center; justify-content: center; }
 .cal-cell.band { background: var(--soft); }

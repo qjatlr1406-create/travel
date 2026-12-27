@@ -21,7 +21,7 @@ function expectCaches(keys, { has = [], lacks = [] }) {
 
 (async () => {
   const { emptyState, createTrip } = await import(pathToFileURL(path.join(ROOT, "js/store.js")).href);
-  const saved = createTrip(emptyState(), { name: "이웃 확인", start: "2027-02-14", end: "2027-02-15", region: "domestic" }).state;
+  const saved = createTrip(emptyState(), { name: "이웃 확인", start: "2027-02-14", end: "2027-02-15" }).state;
 
   const { dir, appDir } = makeSite("travel");
   const { server, base } = await serve(dir);

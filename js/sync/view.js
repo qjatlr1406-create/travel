@@ -44,7 +44,7 @@ export function showStatusIn(root, now) {
 }
 
 /** 큰 카드 띠의 오른쪽 위 알약 */
-export const sharedBadge = () => h("span", { class: "hero-badge hero-shared" }, icon("people", 14), "같이 보기");
+export const sharedBadge = () => h("span", { class: "hero-shared" }, icon("people", 14), "같이 보기");
 
 // ---- 연결 화면 ----
 const sendButton = (onSend, kind) => h("button", { class: `btn ${kind}`, type: "button", onClick: onSend }, "연결 링크 보내기");

@@ -3,7 +3,8 @@ import { tripDates } from "./dates.js";
 import { GROUPS, isStale } from "./route.js";
 import { itemsOn, itemLists } from "./items.js";
 
-const REGIONS = ["domestic", "overseas"];
+// v8까지는 여행마다 국내·해외를 골랐다. 이제 고르지 않지만, 이 칸이 없으면 v8 폰이 여행을 열지 못해서 늘 같은 값을 넣는다
+const REGION = "overseas";
 
 const newId = () => crypto.randomUUID();
 const clone = (state) => structuredClone(state);
@@ -17,11 +18,10 @@ export function getTrip(state, tripId) {
   return state.trips.find((t) => t.id === tripId);
 }
 
-export function validateTrip({ name, start, end, region }) {
+export function validateTrip({ name, start, end }) {
   if (!name || !name.trim()) return "여행 이름을 입력해 주세요";
   if (!start || !end) return "시작일과 종료일을 입력해 주세요";
   if (end < start) return "종료일이 시작일보다 빠릅니다";
-  if (!REGIONS.includes(region)) return "국내 또는 해외를 골라 주세요";
   return null;
 }
 
@@ -32,25 +32,23 @@ function daysFor(start, end, oldDays = {}) {
   return days;
 }
 
-/** 여행지는 해외 여행에만 둔다. dest를 주지 않으면(undefined) 지금 값을 유지한다. */
-const destFor = (region, dest, current = null) => (region !== "overseas" ? null : dest === undefined ? current : dest ? { ...dest } : null);
-
-export function createTrip(state, { name, start, end, region, dest }) {
+export function createTrip(state, { name, start, end, dest }) {
   const next = clone(state);
   const trip = {
-    id: newId(), name: name.trim(), start, end, region, dest: destFor(region, dest), checklist: [], wishes: [], days: daysFor(start, end),
+    id: newId(), name: name.trim(), start, end, region: REGION, dest: dest ? { ...dest } : null,
+    checklist: [], wishes: [], days: daysFor(start, end),
   };
   next.trips.push(trip);
   return { state: next, trip: structuredClone(trip) };
 }
 
-export function updateTrip(state, tripId, { name, start, end, region, dest }) {
+/** dest를 주지 않으면(undefined) 지금 여행지를 그대로 둔다 */
+export function updateTrip(state, tripId, { name, start, end, dest }) {
   const next = clone(state);
   const trip = getTrip(next, tripId);
   if (!trip) return next;
-  Object.assign(trip, {
-    name: name.trim(), start, end, region, dest: destFor(region, dest, trip.dest ?? null), days: daysFor(start, end, trip.days),
-  });
+  Object.assign(trip, { name: name.trim(), start, end, days: daysFor(start, end, trip.days) });
+  if (dest !== undefined) trip.dest = dest ? { ...dest } : null;
   return next;
 }
 
@@ -110,10 +108,7 @@ export function addItem(state, tripId, date, { time = "", title = "", category =
 export function updateItem(state, tripId, date, itemId, fields) {
   return withItems(state, tripId, date, (items) => {
     const item = items.find((i) => i.id === itemId);
-    if (!item) return;
-    // 장소 글자만 왔고(국내 일정 시트) 고정한 장소 이름과 달라졌으면 고정을 푼다: 글자와 지도가 서로 다른 곳을 가리키지 않게
-    const stalePin = !("pin" in fields) && "place" in fields && item.pin && fields.place !== item.pin.name;
-    Object.assign(item, fields, { id: item.id }, stalePin && { pin: null });
+    if (item) Object.assign(item, fields, { id: item.id });
   });
 }
 
@@ -260,20 +255,10 @@ export function defaultDay(trip, today) {
   return isOngoing(trip, today) ? today : trip.start;
 }
 
-const MAP_URLS = {
-  overseas: "https://www.google.com/maps/search/?api=1&query=",
-  domestic: "https://map.naver.com/p/search/",
-};
-
-/** 장소를 지도 앱으로 여는 링크. 국내는 네이버 지도, 해외는 구글 지도. 장소가 없으면 null */
-export function mapUrl(region, place) {
+/** 글자로만 적은 장소를 구글 지도에서 찾는 링크. 장소가 없으면 null */
+export function mapUrl(place) {
   const q = (place ?? "").trim();
-  if (!q) return null;
-  return MAP_URLS[region] + encodeURIComponent(q);
-}
-
-export function mapLabel(region) {
-  return region === "domestic" ? "네이버 지도" : "구글 지도";
+  return q ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}` : null;
 }
 
 /** 백업 파일 내용. 다른 폰과 연결하는 비밀값(sync)은 넣지 않는다 */
@@ -355,9 +340,9 @@ function normalizeWishes(list, days) {
   return (Array.isArray(list) ? list : []).map(normalizeItem).filter((item) => item && !dated.has(item.id));
 }
 
-/** 여행 하나를 검사하고, 기간 안의 모든 날짜 칸이 있도록 채운다. 틀리면 null */
+/** 여행 하나를 검사하고, 기간 안의 모든 날짜 칸이 있도록 채운다. v8까지의 국내 여행도 다른 여행과 똑같이 읽는다. 틀리면 null */
 export function normalizeTrip(trip) {
-  if (!isObj(trip) || !isStr(trip.id) || !isStr(trip.name) || !REGIONS.includes(trip.region)) return null;
+  if (!isObj(trip) || !isStr(trip.id) || !isStr(trip.name)) return null;
   if (!isDate(trip.start) || !isDate(trip.end) || trip.end < trip.start || !isObj(trip.days)) return null;
   const days = {};
   for (const date of tripDates(trip.start, trip.end)) {
@@ -368,7 +353,8 @@ export function normalizeTrip(trip) {
     days[date] = { notice: day.notice, items };
   }
   return {
-    ...trip, dest: normalizeDest(trip.dest), checklist: normalizeChecklist(trip.checklist), wishes: normalizeWishes(trip.wishes, days), days,
+    ...trip, region: REGION, dest: normalizeDest(trip.dest), checklist: normalizeChecklist(trip.checklist),
+    wishes: normalizeWishes(trip.wishes, days), days,
   };
 }
 

@@ -6,7 +6,7 @@ import {
 import { WISH } from "../js/items.js";
 
 const D1 = "2026-12-14";
-const fukuoka = { name: "후쿠오카", start: "2026-12-14", end: "2026-12-16", region: "overseas" };
+const fukuoka = { name: "후쿠오카", start: "2026-12-14", end: "2026-12-16" };
 const PIN = {
   provider: "google", placeId: "ChIJhakata", name: "하카타역", address: "후쿠오카시 하카타구", lat: 33.5897, lng: 130.4207,
   category: "기차역", group: "transit", area: "하카타구", fetchedAt: "2026-12-10T00:00:00.000Z",
@@ -39,32 +39,27 @@ test("setPin replaces the pin and place without touching the old state; clearPin
   assert.equal(cleared.place, "");
 });
 
-test("updateItem drops the pin when only the place text is sent and it no longer names the pinned place", () => {
-  // 국내 일정 시트는 장소 글자만 보낸다(해외에서 고정한 뒤 국내로 바꾼 여행)
-  const { state, trip } = createTrip(emptyState(), { ...fukuoka, region: "domestic" });
+test("updateItem takes the place and the pin it is given, and leaves them alone when it is given neither", () => {
+  const { state, trip } = createTrip(emptyState(), fukuoka);
   const r = addItem(state, trip.id, D1, { title: "역", pin: PIN });
   const itemAfter = (fields) => getTrip(updateItem(r.state, trip.id, D1, r.item.id, fields), trip.id).days[D1].items[0];
-
-  const renamed = itemAfter({ place: "서울역", memo: "" });
-  assert.equal(renamed.pin, null);
-  assert.equal(renamed.place, "서울역");
-  assert.equal(itemAfter({ place: "", memo: "" }).pin, null);
-  assert.deepEqual(itemAfter({ place: "하카타역", memo: "메모" }).pin, PIN);
   assert.deepEqual(itemAfter({ memo: "장소는 그대로" }).pin, PIN);
-  // 해외 시트처럼 pin을 함께 보내면 그대로 따른다
   assert.deepEqual(itemAfter({ place: "캐널시티 하카타", pin: PIN2 }).pin, PIN2);
+  const typed = itemAfter({ place: "서울역", pin: null });
+  assert.deepEqual([typed.place, typed.pin], ["서울역", null]);
 });
 
-test("createTrip keeps a destination only for overseas trips", () => {
+test("createTrip takes a destination, or starts without one", () => {
   assert.deepEqual(createTrip(emptyState(), { ...fukuoka, dest: DEST }).trip.dest, DEST);
-  assert.equal(createTrip(emptyState(), { ...fukuoka, region: "domestic", dest: DEST }).trip.dest, null);
   assert.equal(createTrip(emptyState(), fukuoka).trip.dest, null);
 });
 
-test("updateTrip clears the destination when the trip becomes domestic", () => {
+test("updateTrip keeps the destination unless it is given another one or null", () => {
   const { state, trip } = createTrip(emptyState(), { ...fukuoka, dest: DEST });
-  assert.deepEqual(getTrip(updateTrip(state, trip.id, { ...fukuoka, dest: DEST }), trip.id).dest, DEST);
-  assert.equal(getTrip(updateTrip(state, trip.id, { ...fukuoka, region: "domestic", dest: DEST }), trip.id).dest, null);
+  const destAfter = (fields) => getTrip(updateTrip(state, trip.id, { ...fukuoka, ...fields }), trip.id).dest;
+  assert.deepEqual(destAfter({ name: "규슈" }), DEST);
+  assert.deepEqual(destAfter({ dest: { ...DEST, placeId: "ChIJkyoto", name: "교토시" } }).name, "교토시");
+  assert.equal(destAfter({ dest: null }), null);
 });
 
 test("setDest sets or clears the destination", () => {

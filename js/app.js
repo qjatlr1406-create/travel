@@ -5,7 +5,7 @@ import {
 import {
   getTrip, validateTrip, createTrip, updateTrip, daysLostByPeriodChange,
   setLastTrip, sortTrips, defaultDay,
-  addItem, updateItem, deleteItem, moveItem, moveItemToDay, reorderItem, toggleDone, setNotice, mapUrl, mapLabel,
+  addItem, updateItem, deleteItem, moveItem, moveItemToDay, reorderItem, toggleDone, setNotice, mapUrl,
   exportJson, importJson, backupFileName, stalePins, setPin, setDest,
   addCheck, toggleCheck, updateCheck, deleteCheck, CHECK_GROUPS, CHECK_GROUP_LABELS,
 } from "./store.js";
@@ -187,12 +187,10 @@ function render({ resetScroll = false } = {}) {
 }
 
 // ---- 여행 목록 ----
-const tripIcon = (region) => (region === "domestic" ? "car" : "plane");
-
 /** "12.14(월) – 12.16(수) · 2박 3일" */
 const periodText = (trip, today) => `${formatPeriod(trip.start, trip.end, today)} · ${nightsLabel(trip.start, trip.end)}`;
 
-/** 큰 카드 모래색 띠의 장식(시안 A): 아래 물결선, 점선 길, 양 끝 점. 띠 가운데 흰 동그라미 안에 탈것을 얹는다 */
+/** 큰 카드 모래색 띠의 장식(시안 A): 아래 물결선, 점선 길, 양 끝 점. 띠 가운데 흰 동그라미 안에 비행기를 얹는다 */
 function heroArt() {
   const ns = "http://www.w3.org/2000/svg";
   const el = (tag, attrs) => {
@@ -215,13 +213,11 @@ function heroArt() {
 function heroCard(trip, today) {
   const left = tripCountdown(trip, today);
   const [count, sub] = left.kind === "during" ? ["여행 중", `${left.dayNo}일째`] : [`D-${left.days}`, `떠나기까지 ${left.days}일`];
-  const dest = trip.region === "overseas" && trip.dest ? [trip.dest.name, trip.dest.country].filter(Boolean).join(" · ") : "";
-  const domestic = trip.region === "domestic";
+  const dest = trip.dest ? [trip.dest.name, trip.dest.country].filter(Boolean).join(" · ") : "";
   return h("a", { class: "trip-card hero", href: `#/trip/${trip.id}` },
-    h("div", { class: `hero-band hero-${trip.region}` },
+    h("div", { class: "hero-band" },
       heroArt(),
-      h("span", { class: "hero-vehicle", "data-vehicle": tripIcon(trip.region) }, icon(tripIcon(trip.region), 20)),
-      h("span", { class: "hero-badge" }, icon(domestic ? "pin" : "globe", 14), domestic ? "국내" : "해외"),
+      h("span", { class: "hero-vehicle" }, icon("plane", 20)),
       sharedNow(trip.id) && sharedBadge()),
     h("div", { class: "hero-body" },
       h("div", { class: "hero-info" },
@@ -240,7 +236,7 @@ function tripRow(trip, today) {
   const past = left.kind === "after";
   const [, month, day] = trip.start.split("-").map(Number);
   return h("a", { class: `trip-card ticket${past ? " past" : ""}`, href: `#/trip/${trip.id}` },
-    h("span", { class: `ticket-stub ticket-region-${trip.region}` },
+    h("span", { class: "ticket-stub" },
       h("span", { class: "ticket-month" }, `${month}월`),
       h("span", { class: "ticket-day" }, String(day))),
     h("span", { class: "ticket-notch top", "aria-hidden": "true" }),
@@ -248,8 +244,7 @@ function tripRow(trip, today) {
     h("span", { class: "ticket-main" },
       h("span", { class: "ticket-text" },
         h("span", { class: "trip-name" }, trip.name),
-        h("span", { class: "ticket-sub" },
-          `${formatPeriod(trip.start, trip.end, today)} · ${trip.region === "domestic" ? "국내" : "해외"}${sharedNow(trip.id) ? " · 같이 보기" : ""}`)),
+        h("span", { class: "ticket-sub" }, `${formatPeriod(trip.start, trip.end, today)}${sharedNow(trip.id) ? " · 같이 보기" : ""}`)),
       h("span", { class: "ticket-when" }, when)));
 }
 
@@ -284,7 +279,7 @@ function searchBlocked() {
   return navigator.onLine === false || ["offline", "error", "auth"].includes(mapsStatus());
 }
 
-/** 여행지(해외만): 지도를 처음 열 위치이자 장소 검색의 기준. changed()는 이 칸을 고쳤는지 */
+/** 여행지: 지도를 처음 열 위치이자 장소 검색의 기준. changed()는 이 칸을 고쳤는지 */
 function destEditor(dest) {
   let current = dest ? { ...dest } : null;
   let changed = false;
@@ -330,10 +325,7 @@ function destEditor(dest) {
 
 function tripForm(trip) {
   const error = h("p", { class: "form-error", role: "alert" });
-  const radio = (value, label) => h("label", { class: "seg" },
-    h("input", { type: "radio", name: "region", value, checked: trip?.region === value }), h("span", {}, label));
   const destPart = destEditor(trip?.dest ?? null);
-  destPart.el.hidden = trip?.region !== "overseas";
   const shared = Boolean(trip) && sharedNow(trip.id);
   const sharePart = syncOn && state.sync && shareField(shared);
 
@@ -362,19 +354,11 @@ function tripForm(trip) {
     h("label", { class: "field" }, "여행 이름",
       h("input", { id: "trip-name", type: "text", value: trip?.name ?? "", placeholder: "예: 오사카 가족여행", autocomplete: "off" })),
     h("label", { class: "field" }, "여행 기간", periodRow, startInput, endInput),
-    h("fieldset", { class: "field" }, h("legend", {}, "국내 / 해외"),
-      h("div", { class: "segmented" }, radio("domestic", "국내"), radio("overseas", "해외")),
-      h("p", { class: "hint" }, "국내 여행은 네이버 지도, 해외 여행은 구글 지도로 장소를 열어요.")),
     destPart.el,
     sharePart,
     error,
     h("button", { class: "btn btn-primary", type: "submit" }, "저장"),
   );
-
-  // 국내·해외를 바꾸면 여행지 칸을 바로 보이거나 숨긴다(국내로 저장하면 여행지는 지워진다)
-  form.addEventListener("change", (e) => {
-    if (e.target.name === "region") destPart.el.hidden = e.target.value !== "overseas";
-  });
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -382,7 +366,6 @@ function tripForm(trip) {
       name: form.querySelector("#trip-name").value,
       start: form.querySelector("#trip-start").value,
       end: form.querySelector("#trip-end").value,
-      region: form.querySelector("input[name=region]:checked")?.value ?? "",
       // 여행지를 고치지 않았으면 넘기지 않는다: 지금 값을 그대로 두고, 뒤에서 30일 갱신한 값을 덮어쓰지 않는다
       ...(destPart.changed() && { dest: destPart.value() }),
     };
@@ -440,12 +423,8 @@ function showOnDay(next, tripId, toDate, itemId) {
   else location.hash = hash;
 }
 
-/** [지도] 버튼: 고정한 장소는 구글 지도에서 그 장소로, 글자로만 적은 장소는 1차처럼 이름 검색으로 */
-function placeLink(trip, item) {
-  if (item.pin) return { href: googlePlaceUrl(item.pin), label: "구글 지도" };
-  const href = mapUrl(trip.region, item.place);
-  return href ? { href, label: mapLabel(trip.region) } : null;
-}
+/** [지도] 버튼이 여는 주소: 고정한 장소는 구글 지도에서 그 장소로, 글자로만 적은 장소는 이름 검색으로. 장소가 없으면 null */
+const placeLink = (item) => (item.pin ? googlePlaceUrl(item.pin) : mapUrl(item.place));
 
 /** 카드 둘째 줄 "분류 · 동네". 고정하지 않은 장소는 장소 글자, 빈 칸은 뺀다(시간은 아래 작은 표시로) */
 function metaLine(item) {
@@ -472,7 +451,7 @@ function timelineItem(trip, date, item, { n, index, count, mapReady }) {
     }, catCircle(item.category), h("span", { class: "tl-num-badge" }, String(n)))
     : h("span", { class: "tl-dot" }, catCircle(item.category));
   const meta = metaLine(item);
-  const link = placeLink(trip, item);
+  const link = placeLink(item);
   // 편집 중에는 [지도]와 완료를 숨겨 실수로 누르지 않게 한다
   const actions = editMode
     ? h("div", { class: "tl-edit" },
@@ -492,7 +471,7 @@ function timelineItem(trip, date, item, { n, index, count, mapReady }) {
       }, icon("trash", 18)))
     : [
       link && h("a", {
-        class: "map-btn", href: link.href, target: "_blank", rel: "noopener", "aria-label": `${link.label}에서 열기`,
+        class: "map-btn", href: link, target: "_blank", rel: "noopener", "aria-label": "구글 지도에서 열기",
       }, h("span", { class: "map-pill" }, "지도")),
       h("label", { class: "check-hit" }, h("input", {
         type: "checkbox", class: "item-check", checked: item.done, "aria-label": "완료",
@@ -538,7 +517,7 @@ function timeline(trip, date, items, mapReady) {
   return h("ol", { class: "timeline" }, rows);
 }
 
-// ---- 지도 판 (해외 여행) ----
+// ---- 지도 판 ----
 let sheetSize = "mid"; // low: 지도 크게, mid: 보통(처음), high: 목록 크게
 const NEXT_SIZE = { mid: "high", high: "low", low: "mid" };
 const SHEET_SHARE = { low: 0.4, mid: 0.65, high: 1 }; // 머리줄 아래 높이에서 판이 차지하는 몫(style.css와 같다)
@@ -558,9 +537,8 @@ function tripPins(trip) {
   return Object.keys(trip.days).sort().flatMap((d) => trip.days[d].items.filter((i) => i.pin).map((i) => i.pin));
 }
 
-/** "none"(국내: 지도 없음), "map"(지도 판), 아니면 안내 종류(offline·error·auth·empty) */
+/** "map"(지도 판), 아니면 안내 종류(offline·error·auth·empty) */
 function mapMode(trip) {
-  if (trip.region !== "overseas") return "none";
   if (!trip.dest && tripPins(trip).length === 0) return "empty";
   const status = mapsStatus();
   if (status === "idle") return navigator.onLine === false ? "offline" : "map";
@@ -797,7 +775,7 @@ function tripView(trip, route) {
     if (mode === "offline") afterRender.push(() => ensureMaps()); // 인터넷이 돌아오면 다시 불러 보도록
     draggable(null);
     return h("section", { class: "view trip-view" },
-      header, mode !== "none" && mapMessage(trip, mode), dayBar, heading, notice, list, fab);
+      header, mapMessage(trip, mode), dayBar, heading, notice, list, fab);
   }
 
   const sheetScroll = h("div", { class: "sheet-scroll" }, heading, notice, list);
@@ -820,11 +798,11 @@ function tripView(trip, route) {
 }
 
 // ---- 일정 추가·수정 시트 ----
-/** 1차의 '장소 (선택)' 글자 칸: 국내 여행, 그리고 해외에서 검색을 쓸 수 없을 때 */
-function placeTextField(trip, value) {
+/** '장소 (선택)' 글자 칸: 장소 검색을 쓸 수 없을 때 */
+function placeTextField(value) {
   return h("label", { class: "field" }, "장소 (선택)",
     h("input", { id: "item-place", type: "text", value, autocomplete: "off", placeholder: "가게 이름이나 주소" }),
-    h("span", { class: "hint" }, `${mapLabel(trip.region)}에서 이 이름으로 찾아요.`));
+    h("span", { class: "hint" }, "구글 지도에서 이 이름으로 찾아요."));
 }
 
 /** 큰 지도에 지금 보이는 범위(큰 지도가 이 화면에 떠 있을 때만). 장소 검색이 이 근처부터 찾는다. */
@@ -834,8 +812,8 @@ function mainViewport() {
 }
 
 /**
- * 해외 일정의 장소: 검색해서 고정하고, [바꾸기]·[지우기]한다. 저장을 누르기 전에는 시트 안에서만 바뀐다.
- * 검색을 쓸 수 없으면(인터넷 없음·불러오기 실패·키 문제) 1차 글자 칸을 쓰고, 이미 고정한 장소는 그대로 둔다.
+ * 일정의 장소: 검색해서 고정하고, [바꾸기]·[지우기]한다. 저장을 누르기 전에는 시트 안에서만 바뀐다.
+ * 검색을 쓸 수 없으면(인터넷 없음·불러오기 실패·키 문제) 글자 칸을 쓰고, 이미 고정한 장소는 그대로 둔다.
  */
 function placeEditor(trip, date, item, titleInput, onPickGroup) {
   const canSearch = !searchBlocked();
@@ -848,7 +826,7 @@ function placeEditor(trip, date, item, titleInput, onPickGroup) {
   const onPick = (place) => {
     pin = pinFromPlace(place, new Date());
     typed = "";
-    onPickGroup?.(place.group); // 장소의 묶음으로 카테고리를 저절로 고른다
+    onPickGroup(place.group); // 장소의 묶음으로 카테고리를 저절로 고른다
     // 제목이 비어 있거나 앞서 장소 이름으로 채운 그대로면 새 이름으로 바꾼다
     const title = titleInput.value.trim();
     if (!title || title === autoTitle) {
@@ -884,7 +862,7 @@ function placeEditor(trip, date, item, titleInput, onPickGroup) {
         h("button", { class: "text-btn", type: "button", onClick: () => show("search", typed) }, "위치 고정"),
         h("button", { class: "text-btn", type: "button", onClick: clear }, "장소 빼기")));
     } else if (next === "field") {
-      el.replaceChildren(placeTextField(trip, typed));
+      el.replaceChildren(placeTextField(typed));
     } else {
       el.replaceChildren(
         placeSearch({
@@ -932,15 +910,14 @@ function categoryField(current, autoHint) {
 function itemSheet(trip, date, item) {
   const error = h("p", { class: "form-error", role: "alert" });
   const titleInput = h("input", { id: "item-title", type: "text", value: item?.title ?? "", autocomplete: "off" });
-  // 해외 여행은 장소 검색이 맨 위, 국내 여행은 1차 시트 그대로.
   // 검색에서 장소를 고르면 그 장소의 묶음으로 카테고리를 바꾼다(묶음이 '기타'면 지금 고른 것을 둔다)
   const pickCategory = (group) => {
     if (!GROUPS.includes(group) || group === "etc") return;
     const radio = catField.querySelector(`input[name=category][value="${group}"]`);
     if (radio) radio.checked = true;
   };
-  const placePart = trip.region === "overseas" ? placeEditor(trip, date, item, titleInput, pickCategory) : null;
-  const catField = categoryField(item?.category, Boolean(placePart) && !searchBlocked());
+  const placePart = placeEditor(trip, date, item, titleInput, pickCategory);
+  const catField = categoryField(item?.category, !searchBlocked());
 
   // 날짜: Day 칩 중 하나를 고른다(처음에는 시트를 연 날). 날이 많으면 칩 줄을 옆으로 민다
   const dayText = h("span", { class: "when-date" }, formatDayDot(date));
@@ -975,7 +952,7 @@ function itemSheet(trip, date, item) {
 
   // 순서: 장소 → 제목 → 날짜·시간 → 카테고리 → 메모
   const body = [
-    placePart ? placePart.el : placeTextField(trip, item?.place ?? ""),
+    placePart.el,
     h("label", { class: "field" }, "제목", titleInput),
     h("div", { class: "when-box" }, dayRow, timeRow, timeInput),
     catField,
@@ -991,7 +968,7 @@ function itemSheet(trip, date, item) {
       title: form.querySelector("#item-title").value.trim(),
       time: form.querySelector("#item-time").value,
       category: form.querySelector("input[name=category]:checked")?.value ?? "etc",
-      ...(placePart ? placePart.value() : { place: form.querySelector("#item-place").value.trim() }),
+      ...placePart.value(),
       memo: form.querySelector("#item-memo").value,
     };
     if (!fields.title) {

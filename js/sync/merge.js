@@ -136,7 +136,7 @@ export function mergeTrip(base, mine, theirs) {
   const town = (trip) => ({ place: "", pin: trip.dest ?? null });
   return structuredClone({
     ...fields, start, end,
-    dest: fields.region === "overseas" ? pickSpot(town(base), town(mine), town(theirs)).pin : null,
+    dest: pickSpot(town(base), town(mine), town(theirs)).pin,
     checklist: checkOrder.map((id) => checks.get(id)),
     ...mergeItems(base, mine, theirs, start, end),
   });

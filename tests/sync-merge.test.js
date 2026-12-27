@@ -120,12 +120,9 @@ test("my refresh of the destination does not overwrite a destination the other s
   assert.equal(mergeTrip(base, mine, trip({}, { dest: null })).dest, null);
 });
 
-test("a trip that becomes domestic loses its destination", () => {
+test("a destination I just chose stays when the other side removed the old one", () => {
   const base = trip({}, { dest: dest("KIX") });
-  const mine = { ...base, dest: dest("KYT") };
-  const theirs = { ...base, region: "domestic", dest: null };
-  const merged = mergeTrip(base, mine, theirs);
-  assert.deepEqual([merged.region, merged.dest], ["domestic", null]);
+  assert.equal(mergeTrip(base, { ...base, dest: dest("KYT") }, { ...base, dest: null }).dest.placeId, "KYT");
 });
 
 test("an item one side deleted goes away when the other left it alone or only refreshed its place", () => {

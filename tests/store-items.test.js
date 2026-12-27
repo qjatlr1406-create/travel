@@ -10,7 +10,7 @@ const DAY = "2026-12-21";
 
 function setup() {
   let { state, trip } = createTrip(emptyState(), {
-    name: "오사카", start: "2026-12-20", end: "2026-12-23", region: "overseas",
+    name: "오사카", start: "2026-12-20", end: "2026-12-23",
   });
   const ids = [];
   for (const title of ["A", "B", "C"]) {
