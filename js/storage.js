@@ -2,8 +2,14 @@
 import { emptyState, importJson } from "./store.js";
 import { readSync } from "./sync/state.js";
 
-export const STORAGE_KEY = "travel-app:v1";
+export const STORAGE_KEY = "travel-app:v2";
+// v7까지 쓰던 자리. 새 자리에 아직 아무것도 없을 때만 읽고, 쓰지는 않는다.
+// 새 버전을 올린 뒤에도 옛 버전이 떠 있는 창(크롬 탭)은 여행을 열기만 해도 가진 것을 통째로 저장한다.
+// 같은 자리를 쓰면 그때 새로 고친 것과 다른 폰과의 연결이 지워진다.
+const OLD_KEY = "travel-app:v1";
 const CORRUPT_KEY = "travel-app:corrupt";
+
+const read = (storage) => storage.getItem(STORAGE_KEY) ?? storage.getItem(OLD_KEY);
 
 /** 저장된 글을 상태로 바꾼다. 여행은 백업과 같은 검사를 거치고, 다른 폰과의 연결(sync)은 백업에는 없는 칸이라 따로 읽는다 */
 function parse(raw) {
@@ -15,7 +21,7 @@ function parse(raw) {
 export function load(storage) {
   let raw;
   try {
-    raw = storage.getItem(STORAGE_KEY);
+    raw = read(storage);
   } catch {
     return { state: emptyState(), warning: "브라우저 저장소를 쓸 수 없어요. 입력한 내용이 저장되지 않을 수 있어요." };
   }
@@ -26,7 +32,7 @@ export function load(storage) {
     try {
       storage.setItem(CORRUPT_KEY, raw);
     } catch {
-      // 보관도 못 하면 원본은 STORAGE_KEY에 그대로 남아 있다(다음 저장 전까지)
+      // 보관도 못 하면 원본은 제자리에 그대로 남아 있다(다음 저장 전까지)
     }
     return { state: emptyState(), warning: "저장된 일정을 읽지 못했어요. 원본은 따로 보관해 두었어요." };
   }
@@ -47,7 +53,7 @@ export function save(storage, state) {
  */
 export function reload(storage, state) {
   try {
-    const raw = storage.getItem(STORAGE_KEY);
+    const raw = read(storage);
     const mine = JSON.stringify(state);
     if (raw === null || raw === mine) return null;
     const theirs = parse(raw);

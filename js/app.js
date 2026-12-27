@@ -484,7 +484,7 @@ function timelineItem(trip, date, item, { n, index, count, mapReady }) {
       h("button", {
         class: "icon-btn small danger", type: "button", "aria-label": "삭제",
         onClick: () => {
-          if (confirm(`'${item.title}' 일정을 지울까요?`)) commit(deleteItem(state, trip.id, date, item.id));
+          if (confirm(`'${item.title}' 일정을 지울까요?`)) commit(edited(trip, (s) => deleteItem(s, trip.id, date, item.id)));
         },
       }, icon("trash", 18)))
     : [
@@ -712,7 +712,6 @@ async function refreshStale(tripId) {
 }
 
 function tripView(trip, route) {
-  if (state.lastTripId !== trip.id) saveState(setLastTrip(state, trip.id));
   const dates = Object.keys(trip.days).sort();
   const date = trip.days[route.day] ? route.day : defaultDay(trip, todayStr());
   const day = trip.days[date];
@@ -1016,7 +1015,7 @@ function itemSheet(trip, date, item) {
   const remove = () => {
     if (!confirm(`'${item.title}' 일정을 지울까요?`)) return;
     dialog.close();
-    commit(deleteItem(state, trip.id, date, item.id));
+    commit(edited(trip, (s) => deleteItem(s, trip.id, date, item.id)));
   };
 
   dialog = openSheet(item ? "일정 수정" : "일정 추가", body, [
@@ -1543,7 +1542,7 @@ function checkSheet(trip, check) {
   const remove = () => {
     if (!confirm(`'${check.text}'을(를) 지울까요?`)) return;
     dialog.close();
-    commit(deleteCheck(state, trip.id, check.id));
+    commit(edited(trip, (s) => deleteCheck(s, trip.id, check.id)));
   };
   dialog = openSheet("체크리스트 고치기", [
     h("label", { class: "field" }, "내용", h("input", { id: "check-edit", type: "text", value: check.text, autocomplete: "off" })),
@@ -1619,9 +1618,19 @@ if (!location.hash || location.hash === "#") {
   const last = state.lastTripId && getTrip(state, state.lastTripId);
   location.replace(last ? `#/trip/${last.id}` : "#/");
 }
+/**
+ * 화면을 옮겨 왔다. 여행을 열었으면 적어 둔다: 앱을 다시 열 때 그 여행부터 보인다.
+ * 그릴 때마다 적으면 안 된다. 서로 다른 여행을 보는 두 창이 상대의 저장을 받아 그리며 끝없이 고쳐 쓴다.
+ */
+function enterScreen() {
+  pickUp();
+  const { name, tripId } = parseRoute();
+  if (name === "trip" && tripId !== state.lastTripId && getTrip(state, tripId)) saveState(setLastTrip(state, tripId));
+  render({ resetScroll: true });
+}
 window.addEventListener("hashchange", () => {
   editMode = false;
-  render({ resetScroll: true });
+  enterScreen();
 });
 onMapsChange(renderIfTripView);
 
@@ -1665,4 +1674,4 @@ for (const type of ["online", "offline"]) {
   });
 }
 followSync();
-render({ resetScroll: true });
+enterScreen();

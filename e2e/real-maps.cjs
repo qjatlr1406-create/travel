@@ -36,7 +36,7 @@ const DATA = {
   const browser = await chromium.launch();
   const context = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
   await context.addInitScript((json) => {
-    if (!localStorage.getItem("travel-app:v1")) localStorage.setItem("travel-app:v1", json);
+    if (!localStorage.getItem("travel-app:v2")) localStorage.setItem("travel-app:v2", json);
   }, JSON.stringify(DATA));
   const page = await context.newPage();
   const errors = [];

@@ -238,7 +238,7 @@ test("random switching, deleting and hiding settles everywhere, and switching al
     const roll = dice(seed + 10_000);
     const { world, phones } = setUp(roll, (i) => [makeTrip(`t${i}`)]);
     for (const phone of phones) phone.open();
-    const removed = new Set(); // 누가 지운 여행과, 그때 거기 있던 일정. 없어져도 된다
+    const removed = new Set(); // 누가 여행을 지울 때 거기 있던 일정. 없어져도 된다
     const gentle = seed % 2 === 0; // 켜고 끄기만 하는 씨앗
     const made = new Map(phones.flatMap((_, i) => itemsOf(makeTrip(`t${i}`)).map(({ item: x }) => [x.id, `t${i}`])));
     let n = 0;
@@ -255,7 +255,7 @@ test("random switching, deleting and hiding settles everywhere, and switching al
         if (what < 0.35 && local.length) phone.edit((s) => share(s, roll.of(local)));
         else if (what < 0.5 && id) phone.edit((s) => unshare(s, id));
         else if (what < 0.56 && id && !gentle) {
-          for (const gone of [id, ...itemsOf(store.getTrip(phone.state, id)).map((x) => x.item.id)]) removed.add(gone);
+          for (const { item: gone } of itemsOf(store.getTrip(phone.state, id))) removed.add(gone.id);
           phone.edit((s) => (roll.chance(0.5) ? endTrip(s, id) : hideTrip(s, id)));
         } else if (id) {
           const date = roll.of(DAYS);
@@ -272,6 +272,6 @@ test("random switching, deleting and hiding settles everywhere, and switching al
 
     checkSettled(seed, world, phones);
     const left = new Set(phones.flatMap((p) => p.state.trips.flatMap((t) => itemsOf(t).map((x) => x.item.id))));
-    for (const [id, tripId] of made) if (!removed.has(tripId) && !removed.has(id)) assert.ok(left.has(id), `씨앗 ${seed}: ${tripId}의 ${id}이 없어졌다`);
+    for (const [id, tripId] of made) if (!removed.has(id)) assert.ok(left.has(id), `씨앗 ${seed}: ${tripId}의 ${id}이 없어졌다`);
   }
 });

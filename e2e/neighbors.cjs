@@ -59,7 +59,7 @@ function expectCaches(keys, { has = [], lacks = [] }) {
     const values = await page.evaluate((names) => names.map((k) => localStorage.getItem(k)), NEIGHBOR_KEYS);
     const gone = NEIGHBOR_KEYS.filter((k, i) => values[i] !== "1");
     assert.deepEqual(gone, [], `이웃 기록이 지워짐: ${gone.join(", ")}`);
-    const trips = await page.evaluate(() => JSON.parse(localStorage.getItem("travel-app:v1")).trips.map((t) => t.name));
+    const trips = await page.evaluate(() => JSON.parse(localStorage.getItem("travel-app:v2") ?? localStorage.getItem("travel-app:v1")).trips.map((t) => t.name));
     assert.deepEqual(trips, ["이웃 확인"], "저장된 일정이 바뀜");
 
     // 5. 이웃 화면은 여행 앱 서비스 워커가 가로채지 않는다

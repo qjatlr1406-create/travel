@@ -318,10 +318,10 @@ test("switching off never claims to have seen what it could not take in", () => 
   assert.deepEqual(getTrip(got.state, "t"), trip("t"));
 });
 
-test("deleting on both phones wins over an edit made in the meantime", () => {
-  const got = run(endTrip(synced(), "t"), wrote("you.2.b", trip("t", [item("b")])));
-  assert.deepEqual([got.push, getTrip(got.state, "t"), got.redraw], [{ prev: "you.2.b", gone: true, from: { you: "you.2.b" } }, undefined, false]);
-  assert.equal(entryOf(run(got.state, ended("me.0.z", "you.2.b")).state), undefined);
+test("deleting on both phones leaves the other phone what this one never saw", () => {
+  const got = run(endTrip(synced(), "t"), wrote("you.2.b", trip("t", [item("a"), item("b")])));
+  assert.deepEqual([got.push, getTrip(got.state, "t"), got.redraw], [{ prev: "you.2.b", gone: true, from: { you: "you.1.a" } }, undefined, false]);
+  assert.equal(entryOf(run(got.state, ended("me.0.z", "you.1.a")).state), undefined);
 });
 
 test("switching on again right after switching off never loses the trip", () => {

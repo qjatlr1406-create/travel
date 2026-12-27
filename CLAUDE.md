@@ -2,7 +2,7 @@
 
 ## 이 앱
 - **여행**: 날짜별 여행 일정을 폰에서 보는 앱. 주소는 `https://qjatlr1406-create.github.io/travel/`. 홈 화면에 보이는 이름은 '루트온'이지만, 앱 이름(저장소·주소 폴더)은 `travel` 그대로다.
-- **저장 키 앞머리** `travel-app:`(`travel-app:v1`, `travel-app:corrupt`). 예전부터 써 온 것이라 바꾸지 않는다. 바꾸면 폰에 저장된 일정을 옮겨야 한다.
+- **저장 키 앞머리** `travel-app:`(`travel-app:v2`, `travel-app:corrupt`). 예전부터 써 온 것이라 바꾸지 않는다. 바꾸면 폰에 저장된 일정을 옮겨야 한다. `travel-app:v1`은 v7까지 쓰던 칸이다. `v2`가 비었을 때만 읽고, 쓰지 않는다.
 - **캐시 이름** `travel-v<n>`.
 - 여행 앱에는 기록 전체 지우기 기능이 없다. 그래서 R7의 '기록 지우기' 단계는 코드 검사(`tests/rules.test.js`의 R3·R4)가 맡는다.
 

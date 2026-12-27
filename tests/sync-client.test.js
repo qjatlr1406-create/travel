@@ -280,6 +280,20 @@ test("deleting on both phones", async () => {
   assert.deepEqual([a.state.trips.map((t) => t.id), b.state.trips, a.state.sync.trips], [["mine"], [], {}]);
 });
 
+test("deleting on both phones while offline does not take what the other phone added since", async () => {
+  const { world, a, b } = await pair();
+  a.setOnline(false);
+  a.edit((s) => endTrip(s, "t"));
+  b.edit((s) => addItem(s, "t", D1, { title: "호텔 예약" }).state);
+  await world.run(60_000);
+  a.setOnline(true);
+  await world.run(5000);
+  assert.deepEqual([a.state.trips.map((t) => t.id), a.state.sync.trips], [["mine"], {}]);
+  assert.deepEqual(getTrip(b.state, "t").days[D1].items.map((i) => i.title), ["a", "호텔 예약"]);
+  assert.equal(isShared(b.state, "t"), false);
+  assert.deepEqual(b.news.at(-1), { kind: "kept", name: "여행 t" });
+});
+
 test("an emptied store gets the trips back and deletes nothing", async () => {
   const { world, a, b } = await pair();
   a.edit(set({ memo: "마지막" }));

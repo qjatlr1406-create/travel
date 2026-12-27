@@ -13,8 +13,32 @@ function fakeStorage(initial = {}) {
   };
 }
 
-test("STORAGE_KEY is travel-app:v1", () => {
-  assert.equal(STORAGE_KEY, "travel-app:v1");
+const OLD_KEY = "travel-app:v1"; // v7까지 쓰던 자리
+
+test("STORAGE_KEY is travel-app:v2", () => {
+  assert.equal(STORAGE_KEY, "travel-app:v2");
+});
+
+test("what the previous version saved is carried over once, and never written to", () => {
+  const { state: old, trip } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15", region: "domestic" });
+  const raw = JSON.stringify(old);
+  const storage = fakeStorage({ [OLD_KEY]: raw });
+  assert.deepEqual(load(storage), { state: old, warning: null });
+  // 새 버전이 아직 아무것도 저장하지 않았으면, 옛 창에서 고친 것도 이어받는다
+  const later = setNotice(old, trip.id, "2027-02-14", "옛 창에서 적음");
+  storage.setItem(OLD_KEY, JSON.stringify(later));
+  assert.deepEqual(reload(storage, old), later);
+  const mine = setNotice(later, trip.id, "2027-02-15", "새 버전에서 적음");
+  save(storage, mine);
+  assert.deepEqual([load(storage).state, storage.map.get(OLD_KEY)], [mine, JSON.stringify(later)]);
+});
+
+test("a window still running the previous version cannot overwrite the trips or the connection", () => {
+  const { state } = connected();
+  const storage = fakeStorage();
+  save(storage, state);
+  storage.setItem(OLD_KEY, JSON.stringify(emptyState())); // 옛 창은 가진 것을 통째로 저장한다
+  assert.deepEqual([reload(storage, state), load(storage).state], [null, state]);
 });
 
 test("load with nothing saved gives an empty state and no warning", () => {

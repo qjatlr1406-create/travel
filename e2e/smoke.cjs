@@ -549,7 +549,7 @@ const LONG_DAY = {
 // 처음 열 때만 저장 공간에 데이터를 넣어 둔다(새로 고침하면 앱이 저장한 내용을 쓴다)
 async function seed(context, data) {
   await context.addInitScript((json) => {
-    if (!localStorage.getItem("travel-app:v1")) localStorage.setItem("travel-app:v1", json);
+    if (!localStorage.getItem("travel-app:v2")) localStorage.setItem("travel-app:v2", json);
   }, JSON.stringify(data));
 }
 
@@ -927,7 +927,7 @@ async function otherPhone(context, tag, { standalone = false } = {}) {
   return { other, page, errors };
 }
 
-const storedTrips = async (page) => JSON.parse(await page.evaluate(() => localStorage.getItem("travel-app:v1"))).trips;
+const storedTrips = async (page) => JSON.parse(await page.evaluate(() => localStorage.getItem("travel-app:v2"))).trips;
 // 오간 내용 비교: 일정·체크리스트 번호는 받는 폰이 새로 붙이므로 빼고 본다
 const tripContent = (trip) => ({
   id: trip.id, name: trip.name, start: trip.start, end: trip.end, region: trip.region,
@@ -1020,10 +1020,10 @@ async function appTransfer(page, context, tag) {
 
   // 받는 폰에서 고친 뒤 다시 받으면: 미리보기가 바꾼다고 알리고, 버튼은 [바꾸기]. 여행은 하나 그대로
   await b.page.evaluate(() => {
-    const s = JSON.parse(localStorage.getItem("travel-app:v1"));
+    const s = JSON.parse(localStorage.getItem("travel-app:v2"));
     s.trips[0].name = "바뀐 이름";
     s.trips[0].days["2026-12-14"].items.pop();
-    localStorage.setItem("travel-app:v1", JSON.stringify(s));
+    localStorage.setItem("travel-app:v2", JSON.stringify(s));
   });
   await b.page.goto(`${BASE}#/`); // 주소 없이 열면 마지막 여행이 열리므로 목록을 직접 연다
   await b.page.reload();
@@ -1594,7 +1594,7 @@ async function checklist(page, context, tag) {
   await checkSection(page, "todo").locator(".check-row").first().waitFor();
   assert.deepEqual(await sectionTexts(page, "todo"), ["동전파스"]);
   assert.ok(await page.getByRole("checkbox", { name: "동전파스" }).isChecked());
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("travel-app:v1")).trips[0].checklist.map((c) => [c.text, c.group]));
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("travel-app:v2")).trips[0].checklist.map((c) => [c.text, c.group]));
   assert.deepEqual(saved, [["여권", "etc"], ["로이스 생초콜릿", "buy"], [LONG_MEMO, "pack"], ["동전파스", "todo"]]);
 
   // ←: 보던 날의 일정 화면으로. 머리줄에 모든 칸을 합친 남은 수가 보인다
@@ -1660,7 +1660,7 @@ async function mapPanel(page, context, tag) {
 
   // 30일 지난 좌표는 place_id로 다시 받아 오늘 날짜로 저장한다(한 번만)
   await page.waitForFunction(() => {
-    const saved = JSON.parse(localStorage.getItem("travel-app:v1"));
+    const saved = JSON.parse(localStorage.getItem("travel-app:v2"));
     const a1 = saved.trips[0].days["2026-12-14"].items.find((i) => i.id === "a1");
     return a1.pin.fetchedAt.slice(0, 10) === new Date().toISOString().slice(0, 10);
   });
@@ -2023,7 +2023,7 @@ async function tripDestination(page, context, tag) {
   await page.locator("#trip-name").fill("후쿠오카 지도 2");
   await page.evaluate(() => window.__releaseDetails());
   await page.waitForFunction(() => {
-    const saved = JSON.parse(localStorage.getItem("travel-app:v1"));
+    const saved = JSON.parse(localStorage.getItem("travel-app:v2"));
     const a1 = saved.trips.find((t) => t.id === "t3").days["2026-12-14"].items.find((i) => i.id === "a1");
     return a1.pin.fetchedAt.slice(0, 10) === new Date().toISOString().slice(0, 10);
   });
@@ -2035,7 +2035,7 @@ async function tripDestination(page, context, tag) {
   assert.equal(await dest.isVisible(), false);
   await save.click();
   await page.waitForURL(/#\/trip\/t3$/);
-  const t3 = await page.evaluate(() => JSON.parse(localStorage.getItem("travel-app:v1")).trips.find((t) => t.id === "t3"));
+  const t3 = await page.evaluate(() => JSON.parse(localStorage.getItem("travel-app:v2")).trips.find((t) => t.id === "t3"));
   assert.equal(t3.dest, null);
   assert.equal(t3.name, "후쿠오카 지도 2");
 }
@@ -2127,7 +2127,7 @@ async function tripList(page, context, tag) {
   // 띄어쓰기 없는 아주 긴 이름도 큰 카드·표 카드에서 옆으로 넘치지 않는다(줄을 바꾼다)
   const longNames = listTrips(3);
   for (const t of longNames.trips) t.name = `${t.id}${"후쿠오카".repeat(4)}${"Fukuoka".repeat(8)}`;
-  await page.evaluate((json) => localStorage.setItem("travel-app:v1", json), JSON.stringify(longNames));
+  await page.evaluate((json) => localStorage.setItem("travel-app:v2", json), JSON.stringify(longNames));
   await page.reload();
   await hero.waitFor();
   assert.equal(await page.locator(".trip-card").count(), 3);
@@ -2138,7 +2138,7 @@ async function tripList(page, context, tag) {
   await page.screenshot({ path: path.join(SHOTS, `${tag}-list-long.png`) });
 
   // 여행 중이면 큰 카드에 '여행 중'과 'N일째'
-  await page.evaluate((json) => localStorage.setItem("travel-app:v1", json), JSON.stringify(listTrips(-1)));
+  await page.evaluate((json) => localStorage.setItem("travel-app:v2", json), JSON.stringify(listTrips(-1)));
   await page.reload();
   await hero.waitFor();
   assert.equal(await hero.locator(".hero-count").innerText(), "여행 중");
@@ -2376,7 +2376,7 @@ const tripCard = (page, name) => page.locator(".trip-card", { hasText: name });
 /** 주소만 바꾼다(앱을 새로 열지 않는다) */
 const goto = (page, hash) => page.evaluate((to) => { location.hash = to; }, hash);
 /** 이 폰에 저장된 내용에 그 글자가 들어올 때까지 */
-const stored = (page, text) => page.waitForFunction((t) => localStorage.getItem("travel-app:v1")?.includes(t), text, { timeout: SOON });
+const stored = (page, text) => page.waitForFunction((t) => localStorage.getItem("travel-app:v2")?.includes(t), text, { timeout: SOON });
 /** 이 페이지가 띄우는 묻는 창의 글을 모은다. accept면 [확인]도 누른다 */
 function questions(page, { accept = false } = {}) {
   const asked = [];
@@ -2791,6 +2791,22 @@ async function syncWhileBusy(page, context, tag) {
     await sheet.getByRole("button", { name: "저장" }).click();
     for (const p of both) await card(p, "점심 먹기").locator(".tl-memo", { hasText: "순두부" }).waitFor({ timeout: SOON });
 
+    // 일정 시트를 열어 둔 사이 상대가 그 일정을 고쳤으면, 옛것을 보고 누른 [삭제]로는 지우지 않는다. 고친 것을 보고 다시 누르면 지운다
+    await addItem(page, { title: "횟집" });
+    await card(b.page, "횟집").waitFor({ timeout: SOON });
+    for (const [memo, left] of [["12:30 예약", 1], [null, 0]]) {
+      await card(page, "횟집").locator(".tl-title").click();
+      if (memo) {
+        await editItem(b.page, "횟집", { memo });
+        await stored(page, memo);
+      }
+      await sheet.getByRole("button", { name: "삭제", exact: true }).click();
+      await sheet.waitFor({ state: "detached" });
+      await page.waitForTimeout(800);
+      for (const p of both) assert.equal(await card(p, "횟집").count(), left, memo ? "상대가 방금 적은 메모까지 지웠다" : "다시 지웠는데 남아 있다");
+      if (memo) await card(page, "횟집").locator(".tl-memo", { hasText: memo }).waitFor();
+    }
+
     // 여행 설정을 연 사이 상대가 일정을 더함
     await goto(page, "#/trip/t-gang/edit");
     await page.locator("#trip-name").fill("강릉 봄 여행");
@@ -2820,6 +2836,15 @@ async function syncWhileBusy(page, context, tag) {
     await pack.evaluate((el) => el.blur());
     await checkSection(page, "buy").locator(".check-row", { hasText: "감자" }).waitFor({ timeout: 2000 });
     assert.equal(await pack.inputValue(), "우산 챙기");
+
+    // 체크리스트 고치기 시트를 열어 둔 사이 상대가 그 줄을 고쳤으면, 여기서도 지우지 않는다
+    await checkSection(page, "buy").locator(".check-row", { hasText: "감자" }).locator(".check-text").click();
+    await checkSection(b.page, "buy").locator(".check-row", { hasText: "감자" }).locator(".check-text").click();
+    await b.page.locator("#check-edit").fill("감자 두 봉지");
+    await b.page.locator("dialog[open]").getByRole("button", { name: "저장" }).click();
+    await stored(page, "감자 두 봉지");
+    await sheet.getByRole("button", { name: "삭제", exact: true }).click();
+    for (const p of both) await checkSection(p, "buy").locator(".check-row", { hasText: "감자 두 봉지" }).waitFor({ timeout: SOON });
 
     // 안드로이드는 뒤로 가기로 자판을 내려도 칸에 커서가 남는다. 자판이 떠 있는 동안은 그대로 두고, 내리면 상대가 적은 것을 보인다
     const keyboard = (up) => page.evaluate((shown) => {
@@ -2894,7 +2919,7 @@ async function syncWhileBusy(page, context, tag) {
     await card(b.page, "점심 먹기").locator(".tl-memo", { hasText: "순두부 넷" }).waitFor({ timeout: SOON });
     await editItem(b.page, "점심 먹기", { memo: "순두부 다섯" });
     await page.waitForTimeout(1000);
-    assert.ok(!(await page.evaluate(() => localStorage.getItem("travel-app:v1"))).includes("순두부 다섯"), "가려진 동안에도 듣고 있다");
+    assert.ok(!(await page.evaluate(() => localStorage.getItem("travel-app:v2"))).includes("순두부 다섯"), "가려진 동안에도 듣고 있다");
     await setHidden(page, false);
     await card(page, "점심 먹기").locator(".tl-memo", { hasText: "순두부 다섯" }).waitFor({ timeout: SOON });
 
@@ -2911,13 +2936,42 @@ async function syncWhileBusy(page, context, tag) {
     await editItem(page, "경포 해변", { title: "경포 바다" });
     for (const p of [twin, b.page]) await card(p, "경포 바다").locator(".tl-memo", { hasText: "튜브" }).waitFor({ timeout: SOON });
     assert.ok((await storedTrips(page)).some((t) => t.name === "제주도"), "이 창이 다른 창의 고침을 옛것으로 덮었다");
+
+    // 두 창이 서로 다른 여행을 보고 있다: 가만히 있으면 저장하지 않는다. 화면을 그릴 때마다 '마지막에 본 여행'을 적으면 두 창이 끝없이 고쳐 쓴다
+    await goto(twin, "#/trip/t-jeju");
+    await twin.locator("h1", { hasText: "제주도" }).waitFor();
+    for (const p of [twin, page]) {
+      await p.evaluate(() => {
+        window.__writes = 0;
+        const real = Storage.prototype.setItem;
+        Storage.prototype.setItem = function setItem(...args) {
+          window.__writes += 1;
+          return real.apply(this, args);
+        };
+      });
+    }
+    await page.waitForTimeout(1000);
+    const writes = () => Promise.all([page, twin].map((p) => p.evaluate(() => window.__writes)));
+    assert.deepEqual(await writes(), [0, 0], "두 창이 서로 고쳐 쓰기를 되풀이한다");
+    await card(page, "경포 바다").getByRole("checkbox", { name: "완료" }).check();
+    await card(b.page, "경포 바다").getByRole("checkbox", { name: "완료", checked: true }).waitFor({ timeout: SOON });
+    await page.waitForTimeout(500);
+    assert.ok((await writes()).every((n) => n < 10), `한 번 고쳤는데 너무 여러 번 저장했다: ${await writes()}번`);
+    assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem("travel-app:v2"))).lastTripId, "t-jeju", "앱을 다시 열면 마지막에 연 여행이 보인다");
+
+    // 새 버전을 올린 뒤에도 옛 버전(v7)이 떠 있는 창: 여행을 열기만 해도 가진 것을 통째로 저장한다. 그래도 새로 고친 것과 연결은 그대로다
+    await twin.evaluate((json) => localStorage.setItem("travel-app:v1", json), JSON.stringify(syncTrips()));
     await twin.close();
+    await page.reload();
+    await card(page, "경포 바다").locator(".tl-memo", { hasText: "튜브" }).waitFor();
+    await goto(page, "#/");
+    await syncLine(page, "다른 폰과 연결됐어요").waitFor({ timeout: SOON });
 
     // [받기]로 같이 보는 여행을 바꿀 때: 다른 폰도 바뀐다고 알린다
     await goto(page, "#/");
     const link = await page.evaluate(async () => {
       const { encodeTrip, transferLink } = await import("./js/transfer.js");
-      const trip = JSON.parse(localStorage.getItem("travel-app:v1")).trips.find((t) => t.id === "t-gang");
+      const trip = JSON.parse(localStorage.getItem("travel-app:v2")).trips.find((t) => t.id === "t-gang");
       return transferLink(location.href.split("#")[0], await encodeTrip({ ...trip, name: "강릉 받은 여행" }));
     });
     const got = await pasteLink(page, link);
@@ -2943,7 +2997,7 @@ async function syncWhileBusy(page, context, tag) {
     await goto(b.page, "#/trip/t-gang/edit");
     await b.page.locator("#trip-name").fill("강릉 내 것");
     await setSharing(page, "t-gang", "이 폰에서만");
-    await b.page.waitForFunction(() => JSON.parse(localStorage.getItem("travel-app:v1")).trips.length === 0, null, { timeout: SOON });
+    await b.page.waitForFunction(() => JSON.parse(localStorage.getItem("travel-app:v2")).trips.length === 0, null, { timeout: SOON });
     await b.page.getByRole("button", { name: "저장", exact: true }).click();
     await b.page.locator("h1", { hasText: "강릉 내 것" }).waitFor();
     await goto(b.page, "#/");
@@ -2991,7 +3045,7 @@ async function syncTurnedOff(page, context) {
   await page.goto(`${BASE}#/trip/t-gang/edit`);
   await page.getByRole("button", { name: "여행 삭제", exact: true }).click();
   await page.waitForURL(/#\/$/);
-  const sync = await page.evaluate(() => JSON.parse(localStorage.getItem("travel-app:v1")).sync);
+  const sync = await page.evaluate(() => JSON.parse(localStorage.getItem("travel-app:v2")).sync);
   assert.deepEqual(sync, { ...data.sync, trips: { "t-gang": { hidden: true } } });
   assert.deepEqual(outside, [], "다른 주소를 불렀다");
 }

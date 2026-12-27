@@ -164,8 +164,8 @@ export function settle(state, id, remote) {
     if (mine && entry.base && continued && remote.trip && remote.rev !== entry.rev) {
       return { ...merge({ end: true }), push: { prev, gone: true, from: remote.from } };
     }
-    // 모두 지우는 것이면 상대가 그 사이 올린 것까지 지운다. 남기는 것이면 내가 받아 둔 것까지만 봤다고 적는다
-    return { ...nothing, push: { prev, gone: true, from: !mine && continued ? remote.from : entry.from } };
+    // 이 폰이 본 것까지만 봤다고 적는다. 그 사이 상대가 고친 여행은 지워지지 않고 상대 폰에 남는다
+    return { ...nothing, push: { prev, gone: true, from: entry.from } };
   }
 
   if (!mine) {
