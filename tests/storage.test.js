@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STORAGE_KEY, load, save } from "../js/storage.js";
-import { emptyState, createTrip } from "../js/store.js";
+import { STORAGE_KEY, load, save, reload } from "../js/storage.js";
+import { emptyState, createTrip, setNotice } from "../js/store.js";
+import { connect, share, sending, isShared } from "../js/sync/state.js";
 
 function fakeStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
@@ -70,4 +71,48 @@ test("load upgrades data saved by the first version", () => {
   assert.equal(warning, null);
   assert.equal(state.version, 2);
   assert.equal(state.trips[0].days["2027-02-14"].items[0].pin, null);
+});
+
+/** 연결하고 여행 하나를 같이 보기로 켜서 올리는 중인 상태 */
+function connected() {
+  const { state, trip } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15", region: "domestic" });
+  return { state: sending(share(connect(state, "abcdefghijklmnopqrstuv", "me"), trip.id), trip.id, "me.1").state, id: trip.id };
+}
+
+test("the connection and what was last synced are saved together with the trips", () => {
+  const storage = fakeStorage();
+  const { state } = connected();
+  save(storage, state);
+  assert.deepEqual(load(storage), { state, warning: null });
+  assert.deepEqual([...storage.map.keys()], [STORAGE_KEY], "새 저장 키를 만들지 않는다");
+});
+
+test("a damaged connection is dropped but the trips stay", () => {
+  const { state } = connected();
+  for (const sync of [null, 3, [], {}, { ...state.sync, secret: "short" }, { ...state.sync, phone: "" }, { ...state.sync, trips: [] }]) {
+    const { state: got, warning } = load(fakeStorage({ [STORAGE_KEY]: JSON.stringify({ ...state, sync }) }));
+    assert.deepEqual([got.trips, "sync" in got, warning], [state.trips, false, null], JSON.stringify(sync));
+  }
+});
+
+test("a damaged record of one trip does not break the others", () => {
+  const { state, id } = connected();
+  const trips = { ...state.sync.trips, x: { rev: 3, base: { id: "x" }, sent: { rev: "me.2" } }, y: { hidden: true, junk: 1 }, z: "?", w: { rev: "r", base: null, end: true } };
+  const got = load(fakeStorage({ [STORAGE_KEY]: JSON.stringify({ ...state, sync: { ...state.sync, trips } }) })).state;
+  assert.equal(isShared(got, id), true);
+  assert.deepEqual(got.sync.trips, { [id]: state.sync.trips[id], x: { rev: null, base: null }, y: { hidden: true }, w: { rev: "r", base: null, end: true } });
+});
+
+test("reload gives what another window of the same phone saved, and null when nothing changed", () => {
+  const storage = fakeStorage();
+  const { state, id } = connected();
+  assert.equal(reload(storage, state), null, "저장된 것이 없으면 지금 것을 둔다");
+  save(storage, state);
+  assert.equal(reload(storage, state), null);
+  const other = setNotice(state, id, "2027-02-14", "다른 창에서 적음");
+  save(storage, other);
+  assert.deepEqual(reload(storage, state), other);
+  storage.setItem(STORAGE_KEY, "{broken");
+  assert.equal(reload(storage, state), null);
+  assert.equal(reload({ getItem: () => { throw new Error("SecurityError"); } }, state), null);
 });

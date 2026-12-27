@@ -1,8 +1,16 @@
 // 브라우저 저장소(localStorage) 읽기·쓰기. 저장소 객체를 인자로 받아 테스트할 수 있게 한다.
 import { emptyState, importJson } from "./store.js";
+import { readSync } from "./sync/state.js";
 
 export const STORAGE_KEY = "travel-app:v1";
 const CORRUPT_KEY = "travel-app:corrupt";
+
+/** 저장된 글을 상태로 바꾼다. 여행은 백업과 같은 검사를 거치고, 다른 폰과의 연결(sync)은 백업에는 없는 칸이라 따로 읽는다 */
+function parse(raw) {
+  const state = importJson(raw);
+  const sync = readSync(JSON.parse(raw).sync);
+  return sync ? { ...state, sync } : state;
+}
 
 export function load(storage) {
   let raw;
@@ -13,7 +21,7 @@ export function load(storage) {
   }
   if (raw === null) return { state: emptyState(), warning: null };
   try {
-    return { state: importJson(raw), warning: null };
+    return { state: parse(raw), warning: null };
   } catch {
     try {
       storage.setItem(CORRUPT_KEY, raw);
@@ -30,6 +38,19 @@ export function save(storage, state) {
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * 같은 폰의 다른 창이 저장한 것이 있으면 그 상태, 없으면 null.
+ * 안드로이드에서는 크롬 탭과 홈 화면 앱이 저장 공간을 같이 써서, 옛 창이 새 내용을 덮지 않게 다시 읽는다.
+ */
+export function reload(storage, state) {
+  try {
+    const raw = storage.getItem(STORAGE_KEY);
+    return raw === null || raw === JSON.stringify(state) ? null : parse(raw);
+  } catch {
+    return null;
   }
 }
 

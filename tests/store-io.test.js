@@ -147,3 +147,11 @@ test("importJson drops a broken destination but keeps the trip", () => {
   assert.equal(state.trips[0].dest, null);
   assert.equal(state.trips[0].name, "오사카");
 });
+
+test("a backup file never carries the connection secret", () => {
+  const { state } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15", region: "domestic" });
+  const text = exportJson({ ...state, sync: { secret: "abcdefghijklmnopqrstuv", phone: "me", trips: {} } });
+  assert.ok(!text.includes("abcdefghijklmnopqrstuv") && !text.includes("sync"));
+  assert.deepEqual(importJson(text), state);
+  assert.deepEqual(importJson(JSON.stringify({ ...state, sync: { secret: "abcdefghijklmnopqrstuv" } })), state, "손으로 넣은 연결도 읽지 않는다");
+});

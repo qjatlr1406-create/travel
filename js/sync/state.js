@@ -9,7 +9,7 @@
 //   { hidden: true }  이 폰에서만 지웠다. 저장소에 있어도 다시 넣지 않는다.
 //
 // 저장소를 보고 이 폰의 여행을 지우는 것은 상대가 올린 없앰 표시를 봤을 때뿐이다. 비었거나 못 읽는 것으로는 지우지 않는다.
-import { getTrip, deleteTrip } from "../store.js";
+import { getTrip, deleteTrip, normalizeTrip } from "../store.js";
 import { mergeTrip, sameTrip, sameContent } from "./merge.js";
 
 export const connect = (state, secret, phone) => ({ ...state, sync: { secret, phone, trips: {} } });
@@ -17,6 +17,25 @@ export const connect = (state, secret, phone) => ({ ...state, sync: { secret, ph
 export function disconnect(state) {
   const { sync: _sync, ...rest } = state;
   return rest;
+}
+
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const text = (v) => (typeof v === "string" && v ? v : null);
+
+/** 저장된 연결을 읽는다. 연결 자체가 틀리면 null(여행은 살리고 연결만 끊는다), 여행 하나의 기록이 틀리면 그만큼만 버린다 */
+export function readSync(raw) {
+  if (!isObject(raw) || !/^[A-Za-z0-9_-]{22}$/.test(raw.secret) || !text(raw.phone) || !isObject(raw.trips)) return null;
+  const trips = {};
+  for (const [id, entry] of Object.entries(raw.trips)) {
+    if (!isObject(entry)) continue;
+    const sent = isObject(entry.sent) && { rev: text(entry.sent.rev), trip: normalizeTrip(entry.sent.trip) };
+    trips[id] = entry.hidden ? { hidden: true } : {
+      rev: text(entry.rev), base: normalizeTrip(entry.base),
+      ...(sent && sent.rev && sent.trip && { sent }),
+      ...(entry.end && { end: true }),
+    };
+  }
+  return { secret: raw.secret, phone: raw.phone, trips };
 }
 
 const entryOf = (state, id) => state.sync?.trips[id] ?? null;

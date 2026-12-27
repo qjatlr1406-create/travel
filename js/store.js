@@ -272,8 +272,10 @@ export function mapLabel(region) {
   return region === "domestic" ? "네이버 지도" : "구글 지도";
 }
 
+/** 백업 파일 내용. 다른 폰과 연결하는 비밀값(sync)은 넣지 않는다 */
 export function exportJson(state) {
-  return JSON.stringify(state, null, 2);
+  const { sync: _sync, ...rest } = state;
+  return JSON.stringify(rest, null, 2);
 }
 
 export function backupFileName(today) {
@@ -341,7 +343,7 @@ function normalizeChecklist(list) {
 }
 
 /** 여행 하나를 검사하고, 기간 안의 모든 날짜 칸이 있도록 채운다. 틀리면 null */
-function normalizeTrip(trip) {
+export function normalizeTrip(trip) {
   if (!isObj(trip) || !isStr(trip.id) || !isStr(trip.name) || !REGIONS.includes(trip.region)) return null;
   if (!isDate(trip.start) || !isDate(trip.end) || trip.end < trip.start || !isObj(trip.days)) return null;
   const days = {};
