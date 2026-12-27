@@ -1248,10 +1248,13 @@ async function weatherTrouble(page, context) {
   assert.equal(await skyButton(page).count(), 0);
 }
 
-// ---- 가장 좁은 폰(폭 320px) ----
+// ---- 좁은 폰 ----
+const WIDTHS = [320, 360, 390, 412]; // 요즘 폰의 폭. 가장 좁은 것부터
+
 /** 긴 이름과 아흐레짜리 여행으로, 옆으로 넘치거나 낱말 가운데서 줄이 바뀌는 곳이 없는지 */
 async function narrowPhone(page, context) {
-  await page.setViewportSize({ width: 320, height: 568 });
+  const widen = (width) => page.setViewportSize({ width, height: 640 });
+  await widen(WIDTHS[0]);
   const { daily, ...rest } = forecast();
   const every = (value) => daily.time.map(() => value);
   await fakeWeather(page, () => ({ ...rest, daily: { // 가장 긴 날씨 줄: -12° / 10° 비·눈 100%
@@ -1265,28 +1268,37 @@ async function narrowPhone(page, context) {
     checklist: id === "n1" ? [{ id: "k", text: long, done: false, group: "pack" }] : [], wishes: [item(`${id}-w`, long), item(`${id}-v`, "온천")],
     days: { [dayFromToday(from)]: { notice: long, items: [item(`${id}-a`, long), item(`${id}-b`, "점심")] } },
   });
-  await seed(context, { version: 2, lastTripId: null, trips: [trip("n1", 5), trip("n2", 20)] });
+  await seed(context, { version: 2, lastTripId: null, trips: [trip("n1", 5), trip("n2", 20), { ...trip("n3", 40), dest: null }] });
   const sheet = page.locator("dialog[open]");
-  const fits = async (what) => assert.deepEqual(await page.evaluate(() => [
-    ...(document.documentElement.scrollWidth > innerWidth ? ["화면"] : []),
-    ...[...document.querySelectorAll("#app *, dialog[open] *")].filter((el) => {
-      const { width, left, right } = el.getBoundingClientRect();
-      return width && (right > innerWidth + 1 || left < -1) && !el.closest(".day-pills, .day-chips, .trip-chips, .map-area, svg");
-    }).map((el) => `${el.tagName}.${el.className}`),
-  ]), [], `${what}: 옆으로 넘침`);
-  /** 그 글자가 한 줄에 있다 */
-  const oneLine = async (locator, text) => assert.equal(await locator.evaluate((el, t) => {
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) {
-      const at = walker.currentNode.data.indexOf(t);
-      if (at < 0) continue;
-      const range = document.createRange();
-      range.setStart(walker.currentNode, at);
-      range.setEnd(walker.currentNode, at + t.length);
-      return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+  // 옆으로 넘치는 것, 그리고 두 줄로 갈라진 낱말("추가하/면"). 한 줄에 다 들어가지 않는 긴 이름은 갈라져도 된다
+  const flaws = () => page.evaluate(() => {
+    const wide = document.documentElement.scrollWidth > innerWidth ? ["화면이 옆으로 넘침"] : [];
+    const seen = [...document.querySelectorAll("#app *, dialog[open] *")].filter((el) => el.getBoundingClientRect().width && !el.closest(".map-area, svg"));
+    for (const el of seen) {
+      const { left, right } = el.getBoundingClientRect();
+      if ((right > innerWidth + 1 || left < -1) && !el.closest(".day-pills, .day-chips, .trip-chips")) wide.push(`넘침 ${el.tagName}.${el.className}`);
+      for (const node of el.childNodes) {
+        if (node.nodeType !== Node.TEXT_NODE) continue;
+        for (const { 0: word, index } of node.data.matchAll(/\S{2,11}(?=\s|$)/g)) {
+          if (index && /\S/.test(node.data[index - 1])) continue; // 더 긴 낱말의 끝
+          const range = document.createRange();
+          range.setStart(node, index);
+          range.setEnd(node, index + word.length);
+          if (new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1) wide.push(`갈라짐 '${word}' .${el.className}`);
+        }
+      }
     }
-    return 0;
-  }, text), 1, `'${text}'에서 줄이 바뀐다`);
+    return wide;
+  });
+  const fits = async (what) => {
+    const found = {};
+    for (const width of WIDTHS) {
+      await widen(width);
+      for (const flaw of await flaws()) (found[flaw] ??= []).push(width);
+    }
+    await widen(WIDTHS[0]);
+    assert.deepEqual(found, {}, what);
+  };
   const close = async (name) => {
     await sheet.getByRole("button", { name, exact: true }).click();
     await sheet.waitFor({ state: "detached" });
@@ -1295,8 +1307,10 @@ async function narrowPhone(page, context) {
   await page.goto(new URL("#/", BASE).href);
   await page.locator(".hero").waitFor();
   await fits("여행 목록");
-  await oneLine(page.locator(".hero .trip-period"), "8박 9일");
-  for (const [hash, ready] of [["#/new", "#trip-name"], ["#/trip/n1/edit", "#trip-name"], ["#/trip/n1/list", ".checklist-view"], ["#/sync", ".sync-lead"], ["#/backup", ".view"]]) {
+  for (const [hash, ready] of [
+    ["#/new", "#trip-name"], ["#/trip/n1/edit", "#trip-name"], ["#/trip/n1/list", ".checklist-view"], ["#/trip/n3", ".map-message"], ["#/trip/n3?day=wish", ".tl-item"],
+    ["#/sync", ".sync-lead"], [`#/j/1.${newSecret()}`, ".receive-view"], [OLD_TRIP_LINK.slice(OLD_TRIP_LINK.indexOf("#")), ".receive-view"], ["#/backup", ".notice-text"],
+  ]) {
     await goto(page, hash);
     await page.locator(ready).first().waitFor();
     await fits(hash);
@@ -1312,14 +1326,12 @@ async function narrowPhone(page, context) {
   await close("닫기");
   await card(page, "점심").locator(".tl-title").click();
   await fits("일정 시트");
-  await oneLine(sheet.locator(".sheet-title"), "일정 수정");
   await close("취소");
   await wishPill(page).click();
   await card(page, "온천").waitFor();
   await fits("가고 싶은 곳");
   await card(page, "온천").locator(".tl-title").click();
   await fits("가고 싶은 곳 시트");
-  await oneLine(sheet.locator(".sheet-title"), "가고 싶은 곳 수정");
   await close("취소");
   await page.getByRole("button", { name: "날짜 정하기" }).first().click();
   await fits("날짜 시트");
@@ -2891,8 +2903,8 @@ async function shareTrips(page, context, tag) {
       "같이 보는 여행이 이 폰에도 나타나요. 이 폰에만 있는 여행은 상대에게 보이지 않아요.");
     assert.deepEqual(await guide.locator(".receive-steps li").allInnerTexts(), [
       "아래 [복사]를 누르세요.",
-      "루트온 앱을 열고 '내 여행' 화면 맨 아래 [다른 폰과 같이 보기]를 누르세요. 여행이 열려 있으면 왼쪽 위 <를 먼저 눌러요.",
-      "[받은 링크 넣기] → [붙여넣기] → [연결하기]를 차례로 누르세요. [받은 링크 넣기]가 안 보이면 루트온을 완전히 닫았다가 다시 열어 주세요.",
+      "루트온 앱을 열고 '내 여행' 화면 맨 아래 [다른 폰과 같이 보기]를 누르세요. 여행이 열려 있으면 먼저 왼쪽 위 < 표시를 눌러요.",
+      "[받은 링크 넣기] → [붙여넣기] → [연결하기] 순서로 누르세요. [받은 링크 넣기]가 안 보이면 루트온을 완전히 닫았다가 다시 열어 주세요.",
     ]);
     const host = BASE.replace(/^https?:\/\//, "").replace(/\/$/, "");
     assert.ok((await guide.locator(".receive-install").innerText()).includes(host), "설치 안내에 앱 주소");

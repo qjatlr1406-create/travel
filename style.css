@@ -37,6 +37,7 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
   font-size: 16px;
   line-height: 1.45;
+  word-break: keep-all; /* 띄어 쓴 곳에서만 줄을 바꾼다. 긴 이름이 넘치지 않게 할 곳에는 overflow-wrap: anywhere를 둔다 */
   -webkit-text-size-adjust: 100%;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
@@ -74,7 +75,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 }
 
 .group { font-size: 15px; line-height: 20px; color: var(--muted); margin: 20px 4px 8px; font-weight: 800; }
-.empty { color: var(--muted); text-align: center; padding: 48px 0 16px; word-break: keep-all; }
+.empty { color: var(--muted); text-align: center; padding: 48px 0 16px; }
 
 /* ---- 여행 목록(시안 A) ---- */
 .list-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 18px 0 0; }
@@ -111,7 +112,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .hero-body { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 16px 18px 18px; }
 .hero-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .hero-body .trip-name { font-size: 22px; line-height: 28px; font-weight: 800; letter-spacing: -0.01em; }
-.trip-period, .trip-dest { font-size: 14px; line-height: 20px; color: var(--muted); min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.trip-period, .trip-dest { font-size: 14px; line-height: 20px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 .trip-dest { display: flex; align-items: center; gap: 4px; }
 .trip-dest svg { flex: none; }
 .hero-when { flex: none; text-align: right; }
@@ -301,7 +302,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .receive-steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; font-size: 15px; line-height: 22px; }
 .receive-install { margin: 0; }
 /* 안내 글은 낱말 중간에서 줄을 바꾸지 않는다. 긴 주소만 넘칠 때 아무 데서나 끊는다 */
-.receive-body, .receive-preview, .receive-error { word-break: keep-all; overflow-wrap: anywhere; }
+.receive-body, .receive-preview, .receive-error { overflow-wrap: anywhere; }
 .receive-preview { display: grid; gap: 10px; }
 .receive-preview:empty { display: none; }
 .receive-text { min-height: 84px; word-break: break-all; }
@@ -320,7 +321,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .sync-line svg, .sync-state svg { flex: none; }
 .sync-state { margin: 0; color: var(--text); font-size: 16px; font-weight: 700; }
 .sync-row:focus-visible, .sync-line:focus-visible, .sync-trips a:focus-visible { outline: none; border-radius: 14px; box-shadow: var(--focus); }
-.sync-lead, .sync-none { margin: 0; font-size: 15px; line-height: 22px; word-break: keep-all; overflow-wrap: anywhere; }
+.sync-lead, .sync-none { margin: 0; font-size: 15px; line-height: 22px; overflow-wrap: anywhere; }
 .sync-none { color: var(--muted); }
 .sync-trips { list-style: none; margin: 0; padding: 0; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); }
 .sync-trips li + li { border-top: 1px solid var(--line-soft); }
@@ -328,7 +329,6 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .sync-trips .trip-name { flex: 1; min-width: 0; }
 .sync-trips svg { flex: none; color: var(--muted); }
 .sync-view .hint, .delete-choices .hint { margin: -4px 0 0; }
-.share-field .hint { word-break: keep-all; }
 .delete-choices { display: grid; gap: 10px; }
 .delete-choices .hint { text-align: center; margin-bottom: 6px; }
 .btn-secondary.danger { color: var(--danger); }
@@ -463,7 +463,7 @@ button.map-btn { margin-right: 4px; border: 0; background: none; font: inherit; 
 .toast {
   position: fixed; z-index: 60; left: 50%; bottom: calc(100px + env(safe-area-inset-bottom)); transform: translateX(-50%); pointer-events: none;
   width: max-content; max-width: calc(100% - 32px); padding: 12px 18px; border-radius: 24px; background: rgba(43, 42, 40, .94); color: #fff;
-  font-size: 15px; font-weight: 700; text-align: center; word-break: keep-all; overflow-wrap: anywhere; box-shadow: 0 6px 20px rgba(43, 42, 40, .25);
+  font-size: 15px; font-weight: 700; text-align: center; overflow-wrap: anywhere; box-shadow: 0 6px 20px rgba(43, 42, 40, .25);
 }
 .toast:empty { display: none; }
 /* 지도 핀을 누르거나 다른 날로 옮긴 일정: 잠깐 모래색 카드에 어두운 테두리선 */
@@ -570,7 +570,7 @@ button.map-btn { margin-right: 4px; border: 0; background: none; font: inherit; 
 .sheet-grip-bar { display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--grip); margin: 10px auto 4px; }
 .sheet-title {
   margin: 0; min-height: 48px; padding: 0 72px; display: flex; align-items: center; justify-content: center;
-  text-align: center; font-size: 18px; font-weight: 800; word-break: keep-all; overflow-wrap: anywhere;
+  text-align: center; font-size: 18px; font-weight: 800; overflow-wrap: anywhere;
 }
 /* 제목 오른쪽 위(손잡이 막대 아래 제목 줄 높이에 맞춘다) */
 .sheet-action-slot { position: absolute; top: 21px; right: 8px; display: flex; }
