@@ -4,6 +4,7 @@ import {
   distanceMeters, formatDistance, numberPins, GROUPS, GROUP_LABELS, GROUP_COLORS, GROUP_SOFT, categoryGroup, pickArea, pickCountry,
   googlePlaceUrl, googleDirectionsUrl, searchBias, isStale, pinFromPlace, destFromPlace, dayMapView,
 } from "../js/route.js";
+import { WISH } from "../js/items.js";
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} ≉ ${b}`);
 
@@ -93,6 +94,21 @@ test("dayMapView: the day's pins in order, else the destination, else every pin 
   // 여행지가 없는 빈 날: 다른 날의 핀이 모두 보이게(핀은 그리지 않는다)
   assert.deepEqual(dayMapView(t, "2026-12-15"), { fit: [{ lat: HAKATA.lat, lng: HAKATA.lng }, { lat: CANAL.lat, lng: CANAL.lng }] });
   assert.equal(dayMapView(trip({ "2026-12-14": { notice: "", items: [item("b")] } }), "2026-12-14"), null);
+});
+
+test("dayMapView shows the wish list as numbered pins without a line", () => {
+  const t = { ...trip({ "2026-12-14": { notice: "", items: [item("a", pin("a", HAKATA))] } }), wishes: [item("w", pin("w", CANAL), "shop"), item("x")] };
+  assert.deepEqual(dayMapView(t, WISH), { route: [{ id: "w", n: 1, lat: CANAL.lat, lng: CANAL.lng, group: "shop" }], line: false });
+  // 장소가 하나도 없으면 빈 날과 같다: 여행 전체의 핀이 보이게
+  assert.deepEqual(dayMapView({ ...t, wishes: [item("x")] }, WISH), { fit: [{ lat: HAKATA.lat, lng: HAKATA.lng }] });
+});
+
+test("an empty day of a trip with only wishes still has a map", () => {
+  const t = { ...trip({ "2026-12-14": { notice: "", items: [] } }), wishes: [item("w", pin("w", CANAL))] };
+  assert.deepEqual(dayMapView(t, "2026-12-14"), { fit: [{ lat: CANAL.lat, lng: CANAL.lng }] });
+  const bias = searchBias(t, [], null);
+  near(bias.center.lat, CANAL.lat);
+  assert.equal(bias.radiusM, 5000);
 });
 
 test("dayMapView colours each route point by the item's category, not the place group", () => {

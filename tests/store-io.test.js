@@ -155,3 +155,31 @@ test("a backup file never carries the connection secret", () => {
   assert.deepEqual(importJson(text), state);
   assert.deepEqual(importJson(JSON.stringify({ ...state, sync: { secret: "abcdefghijklmnopqrstuv" } })), state, "손으로 넣은 연결도 읽지 않는다");
 });
+
+// ---- 가고 싶은 곳 ----
+const WISH_ITEM = { id: "w", title: "다자이후", time: "", category: "sight", memo: "", place: "", done: false, pin: null };
+
+test("importJson gives an empty wish list to trips saved before there was one", () => {
+  assert.deepEqual(importJson(v2With({})).trips[0].wishes, []);
+  assert.deepEqual(importJson(v2With({}, { wishes: "틀림" })).trips[0].wishes, []);
+});
+
+test("importJson keeps wishes like items: fills missing fields, keeps a good pin and drops a broken one", () => {
+  const wishes = [{ id: "w", title: "다자이후", category: "sight" }, { id: "x", title: "역", pin: PIN }, { id: "y", title: "시장", pin: { ...PIN, lat: "33" } }];
+  const out = importJson(v2With({}, { wishes })).trips[0].wishes;
+  assert.deepEqual(out[0], WISH_ITEM);
+  assert.deepEqual(out.map((i) => [i.id, i.category, i.pin?.placeId ?? null]), [["w", "sight", null], ["x", "transit", "ChIJhakata"], ["y", "etc", null]]);
+});
+
+test("importJson drops only the wishes it cannot read, not the trip", () => {
+  const state = importJson(v2With({}, { wishes: [null, WISH_ITEM, { id: "a" }, { id: "b", title: "틀린 메모", memo: 3 }, "글자"] }));
+  assert.deepEqual(state.trips[0].wishes, [WISH_ITEM]);
+  assert.equal(firstItem(state).title, "일정");
+});
+
+test("importJson shows a place once when it is both on a day and in the wish list", () => {
+  // v8 폰이 Day의 일정을 고치는 사이 v9 폰이 그것을 가고 싶은 곳으로 옮기면, 가고 싶은 곳을 모르는 v8이 둘 다 남긴다
+  const state = importJson(v2With({ memo: "v8에서 고침" }, { wishes: [{ ...WISH_ITEM, id: "i" }, WISH_ITEM] }));
+  assert.deepEqual(state.trips[0].wishes, [WISH_ITEM]);
+  assert.equal(firstItem(state).memo, "v8에서 고침");
+});

@@ -9,7 +9,7 @@ import { emptyState, getTrip, updateItem, addItem, deleteItem } from "../js/stor
 const D1 = "2027-04-03", D2 = "2027-04-04";
 const item = (id, over = {}) => ({ id, time: "", title: id, category: "etc", memo: "", place: "", done: false, pin: null, ...over });
 const trip = (id, items = [item("a")], over = {}) => ({
-  id, name: `여행 ${id}`, start: D1, end: D2, region: "domestic", dest: null, checklist: [],
+  id, name: `여행 ${id}`, start: D1, end: D2, region: "domestic", dest: null, checklist: [], wishes: [],
   days: { [D1]: { notice: "", items }, [D2]: { notice: "", items: [] } }, ...over,
 });
 /** 연결된 폰의 상태. entries는 여행 번호 → 맞춘 기록 */

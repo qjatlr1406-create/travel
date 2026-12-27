@@ -11,6 +11,7 @@ const FILES = [
   "./js/dates.js",
   "./js/store.js",
   "./js/storage.js",
+  "./js/items.js",
   "./js/route.js",
   "./js/config.js",
   "./js/ui.js",

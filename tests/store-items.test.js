@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  emptyState, createTrip, getTrip, addItem, updateItem, deleteItem, moveItem,
+  emptyState, createTrip, updateTrip, getTrip, addItem, updateItem, deleteItem, moveItem,
   toggleDone, setNotice, defaultDay, moveItemToDay, reorderItem, setPin,
 } from "../js/store.js";
+import { WISH, itemsOn, itemLists, allItems } from "../js/items.js";
 
 const DAY = "2026-12-21";
 
@@ -135,4 +136,73 @@ test("reorderItem returns the same state when the place does not change or the i
   const { state, tripId, ids } = setup();
   assert.equal(reorderItem(state, tripId, DAY, ids[1], 1), state);
   assert.equal(reorderItem(state, tripId, DAY, "nope", 0), state);
+});
+
+// ---- 가고 싶은 곳: 날짜를 아직 안 정한 일정(trip.wishes). 날짜 자리에 WISH를 넘긴다 ----
+const wishTitles = (state, tripId) => getTrip(state, tripId).wishes.map((i) => i.title);
+
+function withWishes() {
+  let { state, tripId, ids } = setup();
+  const wishIds = [];
+  for (const title of ["다자이후", "해변", "공원"]) {
+    const r = addItem(state, tripId, WISH, { title, category: "sight" });
+    state = r.state;
+    wishIds.push(r.item.id);
+  }
+  return { state, tripId, ids, wishIds };
+}
+
+test("a new trip starts with an empty wish list", () => {
+  const { state, tripId } = setup();
+  assert.deepEqual(getTrip(state, tripId).wishes, []);
+});
+
+test("the item functions work on the wish list and leave the days alone", () => {
+  const { state, tripId, wishIds } = withWishes();
+  const wishes = (next) => getTrip(next, tripId).wishes;
+  assert.deepEqual(wishTitles(state, tripId), ["다자이후", "해변", "공원"]);
+  assert.equal(wishes(updateItem(state, tripId, WISH, wishIds[0], { memo: "매화 떡" }))[0].memo, "매화 떡");
+  assert.deepEqual(wishes(setPin(state, tripId, WISH, wishIds[1], PIN))[1].pin, PIN);
+  assert.deepEqual(wishTitles(moveItem(state, tripId, WISH, wishIds[0], 1), tripId), ["해변", "다자이후", "공원"]);
+  assert.deepEqual(wishTitles(reorderItem(state, tripId, WISH, wishIds[2], 0), tripId), ["공원", "다자이후", "해변"]);
+  assert.equal(reorderItem(state, tripId, WISH, wishIds[2], 2), state);
+  const next = deleteItem(state, tripId, WISH, wishIds[1]);
+  assert.deepEqual(wishTitles(next, tripId), ["다자이후", "공원"]);
+  assert.deepEqual(titles(next, tripId), ["A", "B", "C"]);
+});
+
+test("moveItemToDay gives a wish a day, or takes the day away, and keeps everything written", () => {
+  let { state, tripId, ids, wishIds } = withWishes();
+  state = updateItem(state, tripId, WISH, wishIds[0], { time: "14:00", memo: "매화 떡", pin: PIN, place: PIN.name });
+  const wish = getTrip(state, tripId).wishes[0];
+  const dated = moveItemToDay(state, tripId, WISH, wishIds[0], DAY);
+  assert.deepEqual(wishTitles(dated, tripId), ["해변", "공원"]);
+  assert.deepEqual(titles(dated, tripId), ["A", "B", "C", "다자이후"]);
+  assert.deepEqual(getTrip(dated, tripId).days[DAY].items[3], wish);
+  const back = moveItemToDay(dated, tripId, DAY, ids[1], WISH);
+  assert.deepEqual(wishTitles(back, tripId), ["해변", "공원", "B"]);
+  assert.deepEqual(titles(back, tripId), ["A", "C", "다자이후"]);
+  assert.equal(moveItemToDay(state, tripId, WISH, wishIds[0], WISH), state);
+  assert.equal(moveItemToDay(state, tripId, WISH, "nope", DAY), state);
+  assert.equal(moveItemToDay(state, tripId, DAY, wishIds[0], NEXT_DAY), state, "그 날에 없는 일정");
+});
+
+test("changing the period keeps the wish list, and a notice cannot be written on it", () => {
+  const { state, tripId } = withWishes();
+  const trip = getTrip(state, tripId);
+  const short = updateTrip(state, tripId, { ...trip, start: "2026-12-22", end: "2026-12-22" });
+  assert.deepEqual(wishTitles(short, tripId), ["다자이후", "해변", "공원"]);
+  assert.deepEqual(setNotice(state, tripId, WISH, "안내"), state);
+});
+
+test("itemsOn, itemLists and allItems look at the days in order, then at the wish list", () => {
+  let { state, tripId } = withWishes();
+  state = addItem(state, tripId, "2026-12-20", { title: "첫날" }).state;
+  const trip = getTrip(state, tripId);
+  assert.equal(itemsOn(trip, DAY), trip.days[DAY].items);
+  assert.equal(itemsOn(trip, WISH), trip.wishes);
+  assert.equal(itemsOn(trip, "2027-01-01"), undefined);
+  assert.deepEqual(itemLists(trip).map(([date, items]) => [date, items.length]),
+    [["2026-12-20", 1], [DAY, 3], [NEXT_DAY, 0], ["2026-12-23", 0], [WISH, 3]]);
+  assert.deepEqual(allItems(trip).map((i) => i.title), ["첫날", "A", "B", "C", "다자이후", "해변", "공원"]);
 });

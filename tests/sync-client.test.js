@@ -9,7 +9,7 @@ import { getTrip, updateItem, addItem, updateTrip } from "../js/store.js";
 const D1 = "2027-04-03", D2 = "2027-04-04";
 const item = (id, over = {}) => ({ id, time: "", title: id, category: "etc", memo: "", place: "", done: false, pin: null, ...over });
 const trip = (id, items = [item("a")]) => ({
-  id, name: `여행 ${id}`, start: D1, end: D2, region: "domestic", dest: null, checklist: [],
+  id, name: `여행 ${id}`, start: D1, end: D2, region: "domestic", dest: null, checklist: [], wishes: [],
   days: { [D1]: { notice: "", items }, [D2]: { notice: "", items: [] } },
 });
 const set = (fields, id = "t") => (state) => updateItem(state, id, D1, "a", fields);

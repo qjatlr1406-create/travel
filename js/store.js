@@ -1,6 +1,7 @@
 // 앱 상태를 다루는 순수 함수들. 인자로 받은 상태는 바꾸지 않고 새 상태를 돌려준다.
 import { tripDates } from "./dates.js";
 import { GROUPS, isStale } from "./route.js";
+import { itemsOn, itemLists } from "./items.js";
 
 const REGIONS = ["domestic", "overseas"];
 
@@ -37,7 +38,7 @@ const destFor = (region, dest, current = null) => (region !== "overseas" ? null 
 export function createTrip(state, { name, start, end, region, dest }) {
   const next = clone(state);
   const trip = {
-    id: newId(), name: name.trim(), start, end, region, dest: destFor(region, dest), checklist: [], days: daysFor(start, end),
+    id: newId(), name: name.trim(), start, end, region, dest: destFor(region, dest), checklist: [], wishes: [], days: daysFor(start, end),
   };
   next.trips.push(trip);
   return { state: next, trip: structuredClone(trip) };
@@ -86,11 +87,13 @@ export function sortTrips(trips, today) {
   return { upcoming, past };
 }
 
+// ---- 일정. date에 날짜 대신 WISH(items.js)를 넘기면 '가고 싶은 곳'의 일정을 고친다 ----
 /** 바꿀 날의 카드 목록을 새 상태에서 찾아 fn에 넘긴다 */
 function withItems(state, tripId, date, fn) {
   const next = clone(state);
-  const day = getTrip(next, tripId)?.days[date];
-  if (day) fn(day.items, day);
+  const trip = getTrip(next, tripId);
+  const items = trip && itemsOn(trip, date);
+  if (items) fn(items);
   return next;
 }
 
@@ -132,19 +135,19 @@ export function moveItem(state, tripId, date, itemId, dir) {
 
 /** 일정을 다른 날 목록의 맨 끝으로 옮긴다(내용과 id는 그대로). 바뀔 것이 없으면 받은 상태를 그대로 돌려준다 */
 export function moveItemToDay(state, tripId, fromDate, itemId, toDate) {
-  const days = getTrip(state, tripId)?.days;
-  if (!days?.[fromDate] || !days[toDate] || fromDate === toDate) return state;
-  if (!days[fromDate].items.some((i) => i.id === itemId)) return state;
+  const trip = getTrip(state, tripId);
+  if (!trip || fromDate === toDate || !itemsOn(trip, toDate)) return state;
+  if (!itemsOn(trip, fromDate)?.some((i) => i.id === itemId)) return state;
   const next = clone(state);
-  const nextDays = getTrip(next, tripId).days;
-  const from = nextDays[fromDate].items;
-  nextDays[toDate].items.push(...from.splice(from.findIndex((i) => i.id === itemId), 1));
+  const [from, to] = [fromDate, toDate].map((date) => itemsOn(getTrip(next, tripId), date));
+  to.push(...from.splice(from.findIndex((i) => i.id === itemId), 1));
   return next;
 }
 
 /** 같은 날 안에서 일정을 toIndex 자리(옮긴 뒤의 자리)로 옮긴다. 범위 밖은 맨 앞·맨 끝. 그대로면 받은 상태 */
 export function reorderItem(state, tripId, date, itemId, toIndex) {
-  const items = getTrip(state, tripId)?.days[date]?.items ?? [];
+  const trip = getTrip(state, tripId);
+  const items = (trip && itemsOn(trip, date)) ?? [];
   const from = items.findIndex((i) => i.id === itemId);
   const to = Math.min(Math.max(toIndex, 0), items.length - 1);
   if (from < 0 || to === from) return state;
@@ -233,12 +236,12 @@ export function setDest(state, tripId, dest) {
   return next;
 }
 
-/** 30일이 지나 구글에서 다시 받아야 하는 여행지와 장소(여행지 먼저, 날짜순, 일정 순서대로) */
+/** 30일이 지나 구글에서 다시 받아야 하는 여행지와 장소(여행지 먼저, 날짜순, 일정 순서대로, 가고 싶은 곳은 끝) */
 export function stalePins(trip, now) {
   const out = [];
   if (trip.dest && isStale(trip.dest.fetchedAt, now)) out.push({ kind: "dest", placeId: trip.dest.placeId });
-  for (const date of Object.keys(trip.days).sort()) {
-    for (const item of trip.days[date].items) {
+  for (const [date, items] of itemLists(trip)) {
+    for (const item of items) {
       if (item.pin && isStale(item.pin.fetchedAt, now)) out.push({ kind: "pin", date, itemId: item.id, placeId: item.pin.placeId });
     }
   }
@@ -246,9 +249,10 @@ export function stalePins(trip, now) {
 }
 
 export function setNotice(state, tripId, date, text) {
-  return withItems(state, tripId, date, (_items, day) => {
-    day.notice = text.trim();
-  });
+  const next = clone(state);
+  const day = getTrip(next, tripId)?.days[date];
+  if (day) day.notice = text.trim();
+  return next;
 }
 
 /** 여행 중이면 오늘, 아니면 첫날 */
@@ -342,6 +346,15 @@ function normalizeChecklist(list) {
     .map((c) => ({ id: isStr(c.id) && c.id ? c.id : newId(), text: c.text, done: c.done === true, group: checkGroup(c.group) }));
 }
 
+/**
+ * 가고 싶은 곳: 목록이 아니면 빈 목록, 틀린 줄은 그것만 버린다. 이 칸을 모르는 v8 폰과 엇갈리면
+ * 같은 일정이 어느 날에도 있을 수 있다. 그러면 날짜가 있는 쪽을 남긴다.
+ */
+function normalizeWishes(list, days) {
+  const dated = new Set(Object.values(days).flatMap((day) => day.items.map((item) => item.id)));
+  return (Array.isArray(list) ? list : []).map(normalizeItem).filter((item) => item && !dated.has(item.id));
+}
+
 /** 여행 하나를 검사하고, 기간 안의 모든 날짜 칸이 있도록 채운다. 틀리면 null */
 export function normalizeTrip(trip) {
   if (!isObj(trip) || !isStr(trip.id) || !isStr(trip.name) || !REGIONS.includes(trip.region)) return null;
@@ -354,7 +367,9 @@ export function normalizeTrip(trip) {
     if (items.includes(null)) return null;
     days[date] = { notice: day.notice, items };
   }
-  return { ...trip, dest: normalizeDest(trip.dest), checklist: normalizeChecklist(trip.checklist), days };
+  return {
+    ...trip, dest: normalizeDest(trip.dest), checklist: normalizeChecklist(trip.checklist), wishes: normalizeWishes(trip.wishes, days), days,
+  };
 }
 
 /** 백업 파일(또는 저장된 내용)을 상태로 바꾼다. 형식이 틀리면 Error를 던진다. */

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   emptyState, createTrip, updateTrip, getTrip, addItem, updateItem, setPin, clearPin, setDest, stalePins,
 } from "../js/store.js";
+import { WISH } from "../js/items.js";
 
 const D1 = "2026-12-14";
 const fukuoka = { name: "후쿠오카", start: "2026-12-14", end: "2026-12-16", region: "overseas" };
@@ -74,19 +75,22 @@ test("setDest sets or clears the destination", () => {
   assert.equal(getTrip(setDest(withDest, trip.id, null), trip.id).dest, null);
 });
 
-test("stalePins lists the destination first, then old pins in day and list order", () => {
+test("stalePins lists the destination first, then old pins in day and list order, then the wish list", () => {
   const old = "2026-10-01T00:00:00.000Z";
   let { state, trip } = createTrip(emptyState(), { ...fukuoka, dest: { ...DEST, fetchedAt: old } });
   state = addItem(state, trip.id, "2026-12-15", { title: "B", pin: { ...PIN2, placeId: "ChIJold2", fetchedAt: old } }).state;
   state = addItem(state, trip.id, D1, { title: "fresh", pin: PIN }).state;
   const r = addItem(state, trip.id, D1, { title: "A", pin: { ...PIN, placeId: "ChIJold", fetchedAt: old } });
   state = addItem(r.state, trip.id, D1, { title: "no pin" }).state;
+  const w = addItem(state, trip.id, WISH, { title: "W", pin: { ...PIN, placeId: "ChIJwish", fetchedAt: old } });
+  state = addItem(w.state, trip.id, WISH, { title: "fresh wish", pin: PIN }).state;
   const t = getTrip(state, trip.id);
   const b = t.days["2026-12-15"].items[0];
   assert.deepEqual(stalePins(t, Date.parse("2026-12-10T00:00:00Z")), [
     { kind: "dest", placeId: "ChIJdest" },
     { kind: "pin", date: D1, itemId: r.item.id, placeId: "ChIJold" },
     { kind: "pin", date: "2026-12-15", itemId: b.id, placeId: "ChIJold2" },
+    { kind: "pin", date: WISH, itemId: w.item.id, placeId: "ChIJwish" },
   ]);
   assert.deepEqual(stalePins(t, Date.parse("2026-10-05T00:00:00Z")), []);
 });

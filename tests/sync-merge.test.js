@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mergeTrip, sameTrip, sameContent } from "../js/sync/merge.js";
 import { updateItem, deleteItem, moveItemToDay, reorderItem, updateTrip, setNotice, addCheck, updateCheck } from "../js/store.js";
+import { WISH } from "../js/items.js";
 
 const D1 = "2027-04-03", D2 = "2027-04-04", D3 = "2027-04-05";
 const OLD = "2027-01-01T00:00:00.000Z", NEW = "2027-03-01T00:00:00.000Z";
@@ -15,9 +16,9 @@ const pinned = (id, placeId, over = {}) => item(id, { place: `곳 ${placeId}`, p
 const dest = (placeId, over = {}) => ({ provider: "google", placeId, name: `도시 ${placeId}`, lat: 34, lng: 135, fetchedAt: OLD, ...over });
 const check = (id, over = {}) => ({ id, text: id, done: false, group: "etc", ...over });
 
-/** 3일짜리 여행. days는 날짜마다 일정 목록 */
+/** 3일짜리 여행. days는 날짜마다(WISH는 가고 싶은 곳) 일정 목록 */
 const trip = (days = {}, over = {}) => ({
-  id: "t", name: "오사카", start: D1, end: D3, region: "overseas", dest: null, checklist: [],
+  id: "t", name: "오사카", start: D1, end: D3, region: "overseas", dest: null, checklist: [], wishes: days[WISH] ?? [],
   days: Object.fromEntries([D1, D2, D3].map((d) => [d, { notice: "", items: days[d] ?? [] }])),
   ...over,
 });
@@ -25,8 +26,9 @@ const trip = (days = {}, over = {}) => ({
 const edit = (t, ...changes) => changes.reduce((s, fn) => fn(s), { trips: [t] }).trips[0];
 const set = (date, id, fields) => (s) => updateItem(s, "t", date, id, fields);
 const drop = (date, id) => (s) => deleteItem(s, "t", date, id);
-const ids = (t, date) => t.days[date].items.map((i) => i.id);
-const find = (t, date, id) => t.days[date].items.find((i) => i.id === id);
+const itemsOf = (t, date) => (date === WISH ? t.wishes : t.days[date].items);
+const ids = (t, date) => itemsOf(t, date).map((i) => i.id);
+const find = (t, date, id) => itemsOf(t, date).find((i) => i.id === id);
 
 test("a side that did not change anything takes the other side as it is", () => {
   const base = trip({ [D1]: [item("a"), item("b")] });
@@ -199,6 +201,49 @@ test("an item that a shorter period pushed to another day still goes away when t
   assert.deepEqual(ids(mergeTrip(base, deleted, moved), D1), ["b"]);
 });
 
+test("wishes merge by id like items: what both sides added, edited and deleted is kept", () => {
+  const base = trip({ [WISH]: [item("a"), item("b"), item("c")] });
+  const mine = { ...edit(base, set(WISH, "a", { memo: "내 메모" }), drop(WISH, "b")) };
+  mine.wishes = [...mine.wishes, item("m1")];
+  const theirs = edit(base, set(WISH, "a", { title: "상대 제목" }));
+  theirs.wishes = [...theirs.wishes, item("t1")];
+  for (const merged of [mergeTrip(base, mine, theirs), mergeTrip(base, theirs, mine)]) {
+    assert.deepEqual(ids(merged, WISH).toSorted(), ["a", "c", "m1", "t1"]);
+    assert.deepEqual([find(merged, WISH, "a").memo, find(merged, WISH, "a").title], ["내 메모", "상대 제목"]);
+  }
+});
+
+test("giving a wish a day, or taking the day away, merges like moving to another day", () => {
+  const base = trip({ [D1]: [item("d")], [WISH]: [item("a"), item("b")] });
+  const dated = edit(base, (s) => moveItemToDay(s, "t", WISH, "a", D2), (s) => moveItemToDay(s, "t", D1, "d", WISH));
+  const edited = edit(base, set(WISH, "a", { memo: "메모" }), set(D1, "d", { time: "10:00" }));
+  for (const merged of [mergeTrip(base, dated, edited), mergeTrip(base, edited, dated)]) {
+    assert.deepEqual([ids(merged, D1), ids(merged, D2), ids(merged, WISH)], [[], ["a"], ["b", "d"]]);
+    assert.deepEqual([find(merged, D2, "a").memo, find(merged, WISH, "d").time], ["메모", "10:00"]);
+  }
+  // 옮긴 것은 지운 것을 이긴다
+  const deleted = edit(base, drop(WISH, "a"), drop(D1, "d"));
+  for (const merged of [mergeTrip(base, dated, deleted), mergeTrip(base, deleted, dated)]) {
+    assert.deepEqual([ids(merged, D2), ids(merged, WISH)], [["a"], ["b", "d"]]);
+  }
+});
+
+test("a change of the period never pushes a wish onto a day", () => {
+  const base = trip({ [D1]: [item("d")], [D3]: [item("z")], [WISH]: [item("a"), item("b")] });
+  const mine = edit(base, set(WISH, "a", { memo: "메모" }), drop(WISH, "b"), set(D3, "z", { memo: "메모" }));
+  const theirs = edit(base, (s) => updateTrip(s, "t", { ...base, end: D2 }));
+  for (const merged of [mergeTrip(base, mine, theirs), mergeTrip(base, theirs, mine)]) {
+    assert.deepEqual([ids(merged, D1), ids(merged, D2), ids(merged, WISH)], [["d"], ["z"], ["a"]]);
+  }
+});
+
+test("the wish list keeps the order one side changed", () => {
+  const base = trip({ [WISH]: [item("a"), item("b"), item("c")] });
+  const mine = edit(base, (s) => reorderItem(s, "t", WISH, "c", 0));
+  const theirs = trip({ [WISH]: [item("a"), item("t1"), item("b"), item("c")] });
+  assert.deepEqual(ids(mergeTrip(base, mine, theirs), WISH), ["c", "a", "t1", "b"]);
+});
+
 test("notices of different days both survive, and mine wins on the same day", () => {
   const base = trip();
   const mine = edit(base, (s) => setNotice(s, "t", D1, "내 안내"), (s) => setNotice(s, "t", D2, "둘 다 고침(나)"));
@@ -243,4 +288,8 @@ test("sameContent ignores item and check numbers and place refreshes, but not wh
   assert.equal(sameContent(a, edit(copy, set(D1, "y", { place: "야시장" }))), false);
   assert.equal(sameContent(a, edit(copy, set(D1, "x", { done: true }))), false);
   assert.equal(sameContent(a, { ...copy, name: "교토" }), false);
+  const wish = (id, over) => ({ wishes: [{ ...pinned(id, "P2", { fetchedAt: over?.fetchedAt ?? OLD }), title: "절", ...over?.item }] });
+  assert.equal(sameContent({ ...a, ...wish("w") }, { ...copy, ...wish("v", { fetchedAt: NEW }) }), true);
+  assert.equal(sameContent({ ...a, ...wish("w") }, copy), false);
+  assert.equal(sameContent({ ...a, ...wish("w") }, { ...copy, ...wish("v", { item: { memo: "메모" } }) }), false);
 });

@@ -2,6 +2,7 @@
 // base는 두 폰이 마지막으로 같았던 내용이다. 칸마다 내가 base에서 안 바꿨으면 상대 것, 바꿨으면 내 것을 쓴다.
 // 폰 시계는 서로 다를 수 있어서 쓰지 않는다.
 import { tripDates } from "../dates.js";
+import { WISH, itemLists } from "../items.js";
 
 const isObject = (v) => v !== null && typeof v === "object";
 
@@ -21,9 +22,10 @@ const without = (obj, keys) => Object.fromEntries(Object.entries(obj).filter(([k
 export function sameContent(a, b) {
   const seen = (item) => ({ ...without(item, ["id", "place", "pin"]), spot: item.pin ? { placeId: item.pin.placeId } : item.place });
   const plain = (trip) => ({
-    ...without(trip, ["dest", "checklist", "days"]),
+    ...without(trip, ["dest", "checklist", "wishes", "days"]),
     dest: trip.dest?.placeId ?? null,
     checklist: (trip.checklist ?? []).map((c) => without(c, ["id"])),
+    wishes: (trip.wishes ?? []).map(seen),
     days: Object.fromEntries(Object.entries(trip.days).map(([date, day]) => [date, { ...day, items: day.items.map(seen) }])),
   });
   return equal(plain(a), plain(b));
@@ -89,24 +91,26 @@ function mergeOrder(base, mine, theirs, keep) {
 
 const idsOf = (list) => (list ?? []).map((x) => x.id);
 const byId = (list) => new Map((list ?? []).map((x) => [x.id, x]));
-/** 일정마다 어느 날에 있는지: 번호 → { date, item, trip } */
-const placed = (trip) => new Map(Object.entries(trip.days).flatMap(([date, day]) => day.items.map((item) => [item.id, { date, item, trip }])));
-/** 기간 밖이면 가장 가까운 날 */
-const clamp = (date, { start, end }) => (date < start ? start : date > end ? end : date);
+/** 일정마다 어느 날에(또는 가고 싶은 곳에) 있는지: 번호 → { date, item, trip } */
+const placed = (trip) => new Map(itemLists(trip).flatMap(([date, items]) => items.map((item) => [item.id, { date, item, trip }])));
+/** 기간 밖이면 가장 가까운 날. 가고 싶은 곳은 날짜가 아니라서 기간이 바뀌어도 그대로다 */
+const clamp = (date, { start, end }) => (date === WISH ? WISH : date < start ? start : date > end ? end : date);
 
-function mergeDays(base, mine, theirs, start, end) {
+/** 날마다의 일정과 안내, 그리고 가고 싶은 곳 */
+function mergeItems(base, mine, theirs, start, end) {
   const nearest = (date) => clamp(date, { start, end });
   const items = mergeById(placed(base), placed(mine), placed(theirs),
     // 기간이 줄어서 저절로 밀려난 것은 옮긴 것으로 치지 않는다
     (b, x) => x.date === clamp(b.date, x.trip) && sameItem(b.item, x.item),
     (b, m, t) => ({ date: pick(b?.date, m.date, t.date), item: mergeItem(b?.item, m.item, t.item) }));
 
+  const listFor = (date, [b, m, t]) => mergeOrder(idsOf(b), idsOf(m), idsOf(t), (id) => items.get(id)?.date === date).map((id) => items.get(id).item);
+
   const days = {};
   for (const date of tripDates(start, end)) {
     const [b, m, t] = [base, mine, theirs].map((trip) => trip.days[date]);
-    const order = mergeOrder(idsOf(b?.items), idsOf(m?.items), idsOf(t?.items), (id) => items.get(id)?.date === date);
     const words = m && t ? mergeFields(b ?? { notice: "" }, m, t, ["items"]) : without(m ?? t ?? { notice: "" }, ["items"]);
-    days[date] = { ...words, items: order.map((id) => items.get(id).item) };
+    days[date] = { ...words, items: listFor(date, [b?.items, m?.items, t?.items]) };
   }
   // 기간 밖으로 밀려난 날: 일정은 가장 가까운 날 끝으로, 고친 안내는 그날 안내 아래에 붙인다
   for (const { date, item } of items.values()) if (nearest(date) !== date) days[nearest(date)].items.push(item);
@@ -117,7 +121,7 @@ function mergeDays(base, mine, theirs, start, end) {
     const day = days[nearest(date)];
     if (wrote) day.notice = [day.notice, wrote].filter(Boolean).join("\n");
   }
-  return days;
+  return { days, wishes: listFor(WISH, [base.wishes, mine.wishes, theirs.wishes]) };
 }
 
 /** 상대 것(theirs) 위에 내가 고친 것(mine)을 얹은 여행. 인자는 바꾸지 않는다 */
@@ -126,7 +130,7 @@ export function mergeTrip(base, mine, theirs) {
   if (equal(theirs, base)) return structuredClone(mine);
   const period = (trip) => ({ start: trip.start, end: trip.end });
   const { start, end } = pick(period(base), period(mine), period(theirs));
-  const fields = mergeFields(base, mine, theirs, ["start", "end", "dest", "checklist", "days"]);
+  const fields = mergeFields(base, mine, theirs, ["start", "end", "dest", "checklist", "wishes", "days"]);
   const checks = mergeById(byId(base.checklist), byId(mine.checklist), byId(theirs.checklist), equal, (b, m, t) => mergeFields(b, m, t));
   const checkOrder = mergeOrder(idsOf(base.checklist), idsOf(mine.checklist), idsOf(theirs.checklist), (id) => checks.has(id));
   const town = (trip) => ({ place: "", pin: trip.dest ?? null });
@@ -134,6 +138,6 @@ export function mergeTrip(base, mine, theirs) {
     ...fields, start, end,
     dest: fields.region === "overseas" ? pickSpot(town(base), town(mine), town(theirs)).pin : null,
     checklist: checkOrder.map((id) => checks.get(id)),
-    days: mergeDays(base, mine, theirs, start, end),
+    ...mergeItems(base, mine, theirs, start, end),
   });
 }

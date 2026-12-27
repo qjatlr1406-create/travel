@@ -1,4 +1,5 @@
 // 지도와 동선 계산(순수 함수). 구글 객체는 모르고, 숫자와 글자만 다룬다.
+import { WISH, itemsOn, allItems } from "./items.js";
 
 const EARTH_R = 6371000;
 const rad = (deg) => (deg * Math.PI) / 180;
@@ -107,6 +108,10 @@ function pinsAround(pins) {
   return { center, radiusM: clampRadius(far + MIN_RADIUS) };
 }
 
+const pinsOf = (items) => items.filter((i) => i.pin).map((i) => i.pin);
+/** 여행 전체에서 고정한 장소(날짜순, 일정 순서대로, 가고 싶은 곳은 끝) */
+export const tripPins = (trip) => pinsOf(allItems(trip));
+
 /** 장소 검색을 어디 근처부터 할지: 지도 범위 → 여행지 → 그날 핀 → 여행 전체 핀 → 없음 */
 export function searchBias(trip, dayItems, viewport) {
   if (viewport) {
@@ -114,10 +119,7 @@ export function searchBias(trip, dayItems, viewport) {
     return { center, radiusM: clampRadius(distanceMeters(center, { lat: viewport.north, lng: viewport.east })) };
   }
   if (trip.dest) return { center: { lat: trip.dest.lat, lng: trip.dest.lng }, radiusM: DEST_RADIUS };
-  const dayPins = dayItems.filter((i) => i.pin).map((i) => i.pin);
-  if (dayPins.length) return pinsAround(dayPins);
-  const tripPins = Object.values(trip.days).flatMap((d) => d.items).filter((i) => i.pin).map((i) => i.pin);
-  if (tripPins.length) return pinsAround(tripPins);
+  for (const pins of [pinsOf(dayItems), tripPins(trip)]) if (pins.length) return pinsAround(pins);
   return null;
 }
 
@@ -140,18 +142,17 @@ export function destFromPlace(place, now) {
 }
 
 /**
- * 그날 큰 지도에 보여 줄 것: 그날 고정한 장소(번호와 점선) → 없으면 여행지 가운데 →
+ * 그날 큰 지도에 보여 줄 것: 그날 고정한 장소(번호와 점선. 가고 싶은 곳은 순서가 없으니 번호만) → 없으면 여행지 가운데 →
  * 여행지도 없으면 여행 전체의 고정 장소가 모두 보이게(그리지는 않는다) → 아무것도 없으면 null
  */
 export function dayMapView(trip, date) {
-  const items = trip.days[date]?.items ?? [];
+  const items = itemsOn(trip, date) ?? [];
   const nums = numberPins(items);
   const route = items.flatMap((item, i) => (item.pin
     ? [{ id: item.id, n: nums[i], lat: item.pin.lat, lng: item.pin.lng, group: item.category }] // 번호 색은 일정의 카테고리 색
     : []));
-  if (route.length) return { route };
+  if (route.length) return { route, ...(date === WISH && { line: false }) };
   if (trip.dest) return { center: { lat: trip.dest.lat, lng: trip.dest.lng } };
-  const fit = Object.keys(trip.days).sort()
-    .flatMap((d) => trip.days[d].items.filter((i) => i.pin).map((i) => ({ lat: i.pin.lat, lng: i.pin.lng })));
+  const fit = tripPins(trip).map(({ lat, lng }) => ({ lat, lng }));
   return fit.length ? { fit } : null;
 }
