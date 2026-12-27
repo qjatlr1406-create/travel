@@ -7,22 +7,20 @@ import {
   setLastTrip, sortTrips, defaultDay,
   addItem, updateItem, deleteItem, moveItem, moveItemToDay, reorderItem, toggleDone, setNotice, mapUrl, mapLabel,
   exportJson, importJson, backupFileName, stalePins, setPin, setDest,
-  addCheck, toggleCheck, updateCheck, deleteCheck, CHECK_GROUPS, CHECK_GROUP_LABELS, receiveTrip,
+  addCheck, toggleCheck, updateCheck, deleteCheck, CHECK_GROUPS, CHECK_GROUP_LABELS,
 } from "./store.js";
 import { load, save, reload, openStorage } from "./storage.js";
 import {
   numberPins, distanceMeters, formatDistance, googlePlaceUrl, googleDirectionsUrl, GROUPS, GROUP_LABELS, GROUP_COLORS, GROUP_SOFT,
   pinFromPlace, destFromPlace, searchBias, dayMapView,
 } from "./route.js";
-import { h, icon, linkParts, objectParticle, openSheet, toast } from "./ui.js";
+import { h, icon, linkParts, openSheet, toast } from "./ui.js";
 import { mapsStatus, ensureMaps, retryMaps, onMapsChange, mainMap } from "./mapPanel.js";
 import { placeDetails } from "./maps/google.js";
 import { placeSearch, miniMapBox, metaOf } from "./placeSearch.js";
 import { pickTime } from "./timeWheel.js";
 import { pickRange } from "./rangeCalendar.js";
 import { enableDragSort } from "./dragSort.js";
-import { dayShareText, tripShareText } from "./share.js";
-import { encodeTrip, decodeCode, findCode, transferLink, transferMessage, TransferError } from "./transfer.js";
 import { SYNC_URL } from "./config.js";
 import {
   connect, disconnect, isShared, sharedTrips, share, unshare, endTrip, hideTrip, overlay, keepShared,
@@ -97,8 +95,7 @@ function parseRoute() {
   const parts = path.split("/").filter(Boolean);
   if (parts[0] === "new") return { name: "new" };
   if (parts[0] === "backup") return { name: "backup" };
-  if (parts[0] === "r") return { name: "receive" }; // 다른 폰이 보낸 링크: 코드는 receiveView가 주소에서 찾는다
-  if (parts[0] === "j") return { name: "join" }; // 다른 폰이 보낸 연결 링크
+  if (parts[0] === "j" || parts[0] === "r") return { name: "join" }; // 다른 폰이 보낸 링크. r은 v8까지 여행을 담아 보내던 것
   if (parts[0] === "sync" && syncOn) return { name: "sync" };
   if (parts[0] === "trip" && parts[1]) {
     const name = parts[2] === "edit" ? "edit" : parts[2] === "list" ? "checklist" : "trip";
@@ -173,7 +170,6 @@ function render({ resetScroll = false } = {}) {
   else if (route.name === "trip") view = tripView(trip, route);
   else if (route.name === "checklist") view = checklistView(trip, route);
   else if (route.name === "backup") view = backupView();
-  else if (route.name === "receive") view = receiveView();
   else if (route.name === "join") view = joinView();
   else if (route.name === "sync") view = syncView();
   else view = listView();
@@ -266,9 +262,7 @@ function listView() {
       h("div", {},
         h("div", { class: "today-line" }, formatLongDay(today)),
         h("h1", {}, "내 여행")),
-      h("div", { class: "list-actions" },
-        h("button", { class: "pill-btn", type: "button", onClick: openReceiveSheet }, icon("inbox", 18), "받기"),
-        h("a", { class: "pill-btn", href: "#/backup" }, icon("download", 18), "백업"))),
+      h("a", { class: "pill-btn", href: "#/backup" }, icon("download", 18), "백업")),
     syncOn && state.sync && syncLine(syncStatus),
     state.trips.length === 0 && h("p", { class: "empty" }, "아직 여행이 없어요. 새 여행을 만들어 보세요."),
     upcoming.length > 0 && h("h2", { class: "group" }, "다가오는 여행"),
@@ -776,14 +770,10 @@ function tripView(trip, route) {
     h("span", { class: "head-label" }, "체크리스트")),
     h("a", { class: "head-btn", href: `#/trip/${trip.id}/edit`, "aria-label": "여행 설정" },
       h("span", { class: "head-tile" }, icon("pencil", 20)), h("span", { class: "head-label" }, "설정")));
-  // 날 제목 줄: 'Day 1'과 흐린 '12월 14일 (월)'. 오른쪽 [보내기]는 여행 어느 날에든 일정이 있고 편집 중이 아닐 때만
-  const tripHasItems = dates.some((d) => trip.days[d].items.length > 0);
+  // 날 제목 줄: 'Day 1'과 흐린 '12월 14일 (월)'
   const heading = h("div", { class: "day-head" },
     h("h2", { class: "day-heading" },
-      `Day ${dates.indexOf(date) + 1}`, " ", h("span", { class: "day-heading-date" }, formatLongDay(date))),
-    tripHasItems && !editMode && h("button", {
-      class: "share-btn", type: "button", onClick: () => shareChoice(trip, date, dates),
-    }, icon("share", 18), "보내기"));
+      `Day ${dates.indexOf(date) + 1}`, " ", h("span", { class: "day-heading-date" }, formatLongDay(date))));
   const list = items.length
     ? timeline(trip, date, items, mapReady)
     : h("p", { class: "empty" }, "이 날 일정이 아직 없어요.");
@@ -1056,39 +1046,7 @@ function noticeSheet(trip, date) {
   ]);
 }
 
-// ---- 보내기(카톡 등): 그날만·여행 전체를 글로, 또는 여행을 통째로 다른 폰의 루트온으로 ----
-/**
- * [보내기]: 시트 '보내기'에서 그날만(그날 일정이 있을 때)·여행 전체·루트온 앱으로를 고른다.
- * 고르면 시트를 닫고 바로 보낸다. 폰은 누른 바로 그 순간에만 공유 창을 열어 주므로 기다리지 않고 부른다.
- * 그래서 앱으로 보낼 링크는 시트를 열 때 미리 만들고, 다 될 때까지 그 버튼은 누를 수 없다.
- */
-function shareChoice(trip, date, dates) {
-  const choice = (label, makeText, props = {}) => h("button", {
-    class: "btn btn-secondary share-choice", type: "button", ...props,
-    onClick: () => {
-      dialog.close();
-      sendText(makeText());
-    },
-  }, label);
-  let appText = "";
-  const toApp = choice("루트온 앱으로 보내기", () => appText, { disabled: true });
-  encodeTrip(trip).then((code) => {
-    appText = transferMessage(trip, transferLink(appBase(), code));
-    toApp.disabled = false;
-  }, () => {}); // 만들지 못하면 그 버튼은 누를 수 없는 채로 둔다
-  const dialog = openSheet("보내기", [
-    h("div", { class: "share-choices" },
-      h("p", { class: "share-group" }, "글로 보내기 · 카톡에서 바로 읽어요"),
-      trip.days[date].items.length > 0
-        && choice(`Day ${dates.indexOf(date) + 1}만 · ${formatLongDay(date)}`, () => dayShareText(trip, date)),
-      choice(dates.length > 1 ? `여행 전체 · Day 1~${dates.length}` : "여행 전체", () => tripShareText(trip, todayStr())),
-      h("p", { class: "share-group" }, "루트온 앱으로 · 받는 사람 앱에 여행이 통째로 들어가요"),
-      toApp),
-  ], [
-    h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),
-  ]);
-}
-
+// ---- 링크 보내기와 받기의 도구 ----
 /** 클립보드에 쓴다. 클립보드가 없는 브라우저(주소가 https가 아닐 때 등)도 실패한 약속으로 돌려준다 */
 function copyText(text) {
   try {
@@ -1125,156 +1083,10 @@ function textSheet(title, label, text) {
 }
 const shareSheet = (text) => textSheet("보낼 글", "카톡에 붙여 넣을 글", text);
 
-// ---- 받기: 다른 폰이 보낸 여행 넣기 ----
 /** 앱 주소(예: https://…/travel/). 보내는 링크의 앞부분이다 */
 const appBase = () => new URL(".", location.href).href;
 /** 홈 화면 앱 안인지. 아이폰 홈 화면 앱은 Safari·카톡과 저장 공간이 따로라, 그런 곳에서 넣으면 앱에는 들어가지 않는다 */
 const inAppWindow = () => window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
-
-const RECEIVE_ERRORS = {
-  missing: "루트온 링크를 찾지 못했어요. 받은 메시지를 길게 눌러 복사했는지 확인해 주세요.",
-  cut: "링크가 잘렸어요. 카톡에서 링크를 눌러, 열린 화면의 [복사]를 눌러 주세요. 링크가 접혀 있으면 [전체보기]를 먼저 눌러요.",
-  bad: "망가진 링크예요. 보낸 사람에게 다시 보내 달라고 해 주세요.",
-  newer: "보낸 쪽 루트온이 더 새 버전이에요. 루트온을 완전히 닫았다가 다시 열어 새 버전을 받아 주세요.",
-  old: "이 폰에서는 열 수 없어요. 폰 소프트웨어를 업데이트해 주세요.",
-};
-
-/** 글(붙여 넣은 메시지, 링크, 주소)에서 여행을 꺼낸다: { raw, code } 또는 { error } */
-async function readReceived(text) {
-  const code = findCode(text);
-  if (!code) return { error: "missing" };
-  try {
-    return { raw: await decodeCode(code), code };
-  } catch (e) {
-    return { error: e instanceof TransferError ? e.kind : "bad" };
-  }
-}
-
-/** 이 폰에 넣으면 어떻게 되는지: 미리보기 카드와 덧붙일 말(같은 여행을 바꿀 때, 이름만 같을 때). 여행이 아니면 null */
-function receivePreview(raw) {
-  const got = receiveTrip(state, raw);
-  if (!got) return null;
-  const mine = got.replaced ? getTrip(state, got.trip.id) : null;
-  const note = mine
-    ? `이 폰의 '${mine.name}'${objectParticle(mine.name)} 받은 내용으로 바꿔요. 이 폰에서 고친 내용은 사라져요.${
-      sharedNow(mine.id) ? " 같이 보는 여행이라 다른 폰에서도 바뀌어요." : ""}`
-    : state.trips.some((t) => t.name === got.trip.name) ? "이름이 같은 여행이 따로 있어요. 하나 더 생겨요." : null;
-  const count = Object.values(got.trip.days).reduce((n, d) => n + d.items.length, 0);
-  const card = h("div", { class: "receive-card" },
-    h("span", { class: "trip-name" }, got.trip.name),
-    h("span", { class: "receive-sub" }, `${formatPeriod(got.trip.start, got.trip.end, todayStr())} · 일정 ${count}개`));
-  return { replaced: got.replaced, card, note: note && h("p", { class: "receive-note" }, note) };
-}
-
-/** 받은 여행을 넣고(같은 여행이면 바꾸고) 그 여행 화면으로 간다 */
-function putReceived(raw) {
-  const got = receiveTrip(state, raw);
-  if (!got) return;
-  commit(got.state);
-  location.hash = `#/trip/${got.trip.id}`;
-  toast(`'${got.trip.name}'${objectParticle(got.trip.name)} ${got.replaced ? "바꿨어요" : "넣었어요"}`);
-}
-
-/** 목록 [받기]: 받은 링크를 붙여 넣으면 미리 보여 주고, [넣기](같은 여행이면 [바꾸기], 연결 링크면 [연결하기])를 누를 수 있게 한다 */
-function openReceiveSheet() {
-  let act = null; // 붙여 넣은 글로 할 일
-  let seq = 0; // 글이 빨리 바뀌면 마지막 글의 결과만 보여 준다
-  const error = h("p", { class: "form-error receive-error", role: "alert" });
-  const preview = h("div", { class: "receive-preview" });
-  const button = h("button", { class: "btn btn-primary", type: "button", disabled: true, onClick: () => act?.() }, "넣기");
-  const ready = (label, todo) => {
-    act = todo;
-    button.textContent = label;
-    button.disabled = false;
-  };
-  const show = async (text) => {
-    const mine = ++seq;
-    act = null;
-    button.disabled = true;
-    button.textContent = "넣기";
-    error.textContent = "";
-    preview.replaceChildren();
-    if (!text.trim()) return;
-    const join = findJoin(text);
-    if (join) {
-      error.textContent = joinProblem(join) ?? "";
-      if (error.textContent) return;
-      preview.replaceChildren(joinCard());
-      ready("연결하기", () => pressJoin(button, error, join.secret, {
-        wanted: () => dialog.open && mine === seq, // 기다리는 사이 시트를 닫거나 다른 글을 붙여 넣으면 그만둔다
-        onDone: () => {
-          dialog.close();
-          render();
-        },
-      }));
-      return;
-    }
-    const result = await readReceived(text);
-    if (mine !== seq) return;
-    const p = result.raw && receivePreview(result.raw);
-    if (!p) {
-      error.textContent = RECEIVE_ERRORS[result.error ?? "bad"];
-      return;
-    }
-    preview.replaceChildren(p.card, p.note ?? "");
-    ready(p.replaced ? "바꾸기" : "넣기", () => {
-      dialog.close();
-      putReceived(result.raw);
-    });
-  };
-  const input = h("textarea", {
-    id: "receive-text", class: "receive-text", rows: 3, placeholder: "여기를 길게 눌러 붙여넣기", autocomplete: "off",
-    onInput: () => show(input.value),
-  });
-  const paste = async () => {
-    let text = null;
-    try {
-      text = await navigator.clipboard.readText();
-    } catch {
-      // 읽기가 막힌 폰이나 브라우저: 칸을 길게 눌러 붙여 넣게 한다
-    }
-    if (typeof text !== "string") {
-      error.textContent = "위 칸을 길게 눌러 붙여넣기를 해 주세요.";
-      return;
-    }
-    if (!text.trim()) {
-      error.textContent = "복사한 글이 없어요. 받은 메시지를 길게 눌러 복사해 주세요.";
-      return;
-    }
-    input.value = text;
-    show(text);
-  };
-  const dialog = openSheet("받기", [
-    h("label", { class: "field" }, "받은 루트온 링크를 붙여 넣으세요", input),
-    h("button", { class: "btn btn-secondary", type: "button", onClick: paste }, "붙여넣기"),
-    error,
-    preview,
-  ], [
-    h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),
-    button,
-  ]);
-}
-
-/**
- * 받은 링크를 눌러 열린 화면(#/r/코드).
- * 홈 화면 앱 안이면 미리보기와 [넣기]를 바로 보여 준다. 아니면(카톡 안 브라우저, Safari 등) 링크를 복사해
- * 앱의 [받기]로 가져가게 한다. [복사]는 앱이 링크 전체를 쓰므로 카톡이 긴 글을 잘라 복사하는 것을 피한다.
- */
-let receivedLink = null; // { hash, result }: 다시 그려도 코드를 또 풀지 않는다
-
-function receiveView() {
-  const hash = location.hash;
-  const body = h("div", { class: "receive-body" }, h("p", { class: "hint" }, "링크를 읽는 중…"));
-  const show = (result) => body.replaceChildren(...receiveLinkParts(result).filter(Boolean));
-  if (receivedLink?.hash === hash) show(receivedLink.result);
-  else {
-    readReceived(hash).then((result) => {
-      receivedLink = { hash, result };
-      if (location.hash === hash) show(result);
-    });
-  }
-  return screen("receive-view", "받기", body);
-}
 
 /** 목록에서 들어가는 화면의 틀: 왼쪽 위 <와 제목 */
 const screen = (className, title, ...parts) => h("section", { class: `view ${className}` },
@@ -1282,43 +1094,6 @@ const screen = (className, title, ...parts) => h("section", { class: `view ${cla
     h("a", { class: "icon-btn", href: "#/", "aria-label": "여행 목록" }, icon("back", 22)),
     h("h1", {}, title)),
   parts);
-
-function receiveLinkParts(result) {
-  const fail = (text) => [h("p", { class: "form-error", role: "alert" }, text)];
-  if (result.error === "cut") {
-    return fail("링크가 잘렸어요. 카톡으로 돌아가 메시지의 [전체보기]를 누른 뒤, 거기서 링크를 다시 눌러 주세요.");
-  }
-  const p = result.raw && receivePreview(result.raw);
-  if (!p) return fail(RECEIVE_ERRORS[result.error ?? "bad"]);
-  if (inAppWindow()) {
-    return [p.card, p.note, h("button", {
-      class: "btn btn-primary", type: "button", onClick: () => putReceived(result.raw),
-    }, p.replaced ? "바꾸기" : "넣기")];
-  }
-  // 이 브라우저의 여행과 견준 말(p.note)은 앱과 상관없으니 보이지 않는다
-  return [p.card, ...takeToApp("루트온 앱에 넣으려면", transferLink(appBase(), result.code),
-    "[붙여넣기]를 누른 뒤 [넣기](이미 받은 여행이면 [바꾸기])를 누르세요.")];
-}
-
-/** 홈 화면 앱이 아닌 곳에서 열린 링크: 복사해서 앱의 [받기]로 가져가게 한다 */
-function takeToApp(title, link, lastStep) {
-  const host = appBase().replace(/^https?:\/\//, "").replace(/\/$/, "");
-  return [
-    h("h2", { class: "receive-title" }, title),
-    h("ol", { class: "receive-steps" },
-      h("li", {}, "아래 [복사]를 누르세요."),
-      h("li", {}, "루트온 앱을 열고 '내 여행' 화면의 [받기]를 누르세요. 여행이 열려 있으면 왼쪽 위 <를 먼저 눌러요."),
-      h("li", {}, lastStep)),
-    h("button", {
-      class: "btn btn-primary", type: "button",
-      onClick: () => copyText(link).then(
-        () => toast("복사했어요. 루트온 앱에서 [받기]를 누르세요"),
-        () => textSheet("받을 링크", "루트온 [받기]에 붙여 넣을 링크", link)),
-    }, "복사"),
-    h("p", { class: "receive-install hint" },
-      `루트온이 아직 없으면 먼저 Safari(아이폰)나 Chrome(안드로이드)에서 ${host} 을 열고 '홈 화면에 추가'를 해 주세요.`),
-  ];
-}
 
 // ---- 같이 보기: 연결한 폰들이 [같이 보기]를 켠 여행을 함께 고친다(규칙은 js/sync/) ----
 let client = null; // 저장소와 주고받는 것. 연결한 동안만 있다
@@ -1394,10 +1169,11 @@ function sendJoinLink() {
 }
 
 function syncView() {
-  if (!state.sync) return screen("sync-view", "같이 보기", h("div", { class: "receive-body" }, introParts(sendJoinLink)));
+  const links = { onSend: sendJoinLink, onPaste: pasteLinkSheet };
+  if (!state.sync) return screen("sync-view", "같이 보기", h("div", { class: "receive-body" }, introParts(links)));
   const { upcoming, past } = sortTrips(sharedTrips(state), todayStr());
   return screen("sync-view", "같이 보기", h("div", { class: "receive-body" }, connectedParts({
-    now: syncStatus, trips: [...upcoming, ...past], onSend: sendJoinLink,
+    now: syncStatus, trips: [...upcoming, ...past], ...links,
     onLeave: () => {
       if (!confirm("연결을 끊을까요? 같이 보던 여행은 이 폰에 그대로 남지만, 더는 같이 바뀌지 않아요.")) return;
       leaveRoom();
@@ -1415,8 +1191,16 @@ const JOIN_ERRORS = {
   down: "지금은 연결할 수 없어요. 잠시 뒤 다시 눌러 주세요.",
 };
 
+const LINK_ERRORS = {
+  missing: "연결 링크를 찾지 못했어요. 받은 메시지를 길게 눌러 복사했는지 확인해 주세요.",
+  cut: "링크가 잘렸어요. 카톡에서 링크를 누르면 나오는 화면의 [복사]를 눌러 주세요. 그래도 안 되면 다시 보내 달라고 해 주세요.",
+  bad: "망가진 링크예요. 보낸 사람에게 다시 보내 달라고 해 주세요.",
+  newer: "보낸 쪽 루트온이 더 새 버전이에요. 루트온을 완전히 닫았다가 다시 열어 새 버전을 받아 주세요.",
+  old: "이 링크로는 이제 여행을 넣을 수 없어요. 여행을 같이 보려면 보낸 사람에게 연결 링크를 보내 달라고 해 주세요.",
+};
+
 /** 연결 링크(findJoin의 결과)로 연결할 수 없는 까닭. 해 볼 수 있으면 null */
-const joinProblem = (join) => (!syncOn ? JOIN_ERRORS.off : join.error ? RECEIVE_ERRORS[join.error] : null);
+const joinProblem = (join) => (join.error ? LINK_ERRORS[join.error] : syncOn ? null : JOIN_ERRORS.off);
 
 /** 연결한다. 안 되면 까닭을 돌려준다. 저장소에 묻는 사이 wanted()가 false가 되면 연결하지 않는다 */
 async function joinRoom(secret, wanted) {
@@ -1450,17 +1234,90 @@ async function pressJoin(button, problem, secret, { wanted, onDone }) {
   else onDone();
 }
 
-/** 받은 연결 링크를 눌러 열린 화면(#/j/코드). 홈 화면 앱 안이면 바로 연결하고, 아니면 링크를 앱으로 가져가게 한다 */
+/** [받은 링크 넣기]: 받은 글을 붙여 넣으면 연결 링크를 찾고, [연결하기]를 누를 수 있게 한다 */
+function pasteLinkSheet() {
+  let act = null; // 붙여 넣은 글로 할 일
+  let seq = 0; // 저장소에 묻는 사이 글이 바뀌면 앞의 일은 그만둔다
+  const error = h("p", { class: "form-error receive-error", role: "alert" });
+  const preview = h("div", { class: "receive-preview" });
+  const button = h("button", { class: "btn btn-primary", type: "button", disabled: true, onClick: () => act?.() }, "연결하기");
+  const show = (text) => {
+    const mine = ++seq;
+    const join = text.trim() ? findJoin(text) ?? { error: "missing" } : null;
+    const why = join && joinProblem(join);
+    const ready = Boolean(join && !why);
+    error.textContent = why ?? "";
+    preview.replaceChildren(...(ready ? [joinCard()] : []));
+    button.textContent = "연결하기";
+    button.disabled = !ready;
+    act = ready ? () => pressJoin(button, error, join.secret, {
+      wanted: () => dialog.open && mine === seq, // 기다리는 사이 시트를 닫거나 다른 글을 붙여 넣으면 그만둔다
+      onDone: () => {
+        dialog.close();
+        location.hash = "#/"; // 같이 보는 여행이 나타나는 곳
+      },
+    }) : null;
+  };
+  const input = h("textarea", {
+    id: "receive-text", class: "receive-text", rows: 3, placeholder: "여기를 길게 눌러 붙여넣기", autocomplete: "off",
+    onInput: () => show(input.value),
+  });
+  const paste = async () => {
+    let text = null;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      // 읽기가 막힌 폰이나 브라우저: 칸을 길게 눌러 붙여 넣게 한다
+    }
+    if (typeof text !== "string") {
+      error.textContent = "위 칸을 길게 눌러 붙여넣기를 해 주세요.";
+      return;
+    }
+    if (!text.trim()) {
+      error.textContent = "복사한 글이 없어요. 받은 메시지를 길게 눌러 복사해 주세요.";
+      return;
+    }
+    input.value = text;
+    show(text);
+  };
+  const dialog = openSheet("받은 링크 넣기", [
+    h("label", { class: "field" }, "받은 연결 링크를 붙여 넣으세요", input),
+    h("button", { class: "btn btn-secondary", type: "button", onClick: paste }, "붙여넣기"),
+    error,
+    preview,
+  ], [
+    h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),
+    button,
+  ]);
+}
+
+/** 홈 화면 앱이 아닌 곳에서 열린 연결 링크: 복사해서 앱으로 가져가게 한다. 받는 사람의 앱이 아직 옛 버전일 수도 있다 */
+function takeToApp(link) {
+  const host = appBase().replace(/^https?:\/\//, "").replace(/\/$/, "");
+  return [
+    h("h2", { class: "receive-title" }, "루트온 앱에서 연결하려면"),
+    h("ol", { class: "receive-steps" },
+      h("li", {}, "아래 [복사]를 누르세요."),
+      h("li", {}, "루트온 앱을 열고 '내 여행' 화면 맨 아래 [다른 폰과 같이 보기]를 누르세요. 여행이 열려 있으면 왼쪽 위 <를 먼저 눌러요."),
+      h("li", {}, "[받은 링크 넣기] → [붙여넣기] → [연결하기]를 차례로 누르세요. [받은 링크 넣기]가 안 보이면 루트온을 완전히 닫았다가 다시 열어 주세요.")),
+    h("button", {
+      class: "btn btn-primary", type: "button",
+      onClick: () => copyText(link).then(
+        () => toast("복사했어요. 이제 루트온 앱을 열어 주세요"),
+        () => textSheet("받은 링크", "루트온 [받은 링크 넣기]에 붙여 넣을 링크", link)),
+    }, "복사"),
+    h("p", { class: "receive-install hint" },
+      `루트온이 아직 없으면 먼저 Safari(아이폰)나 Chrome(안드로이드)에서 ${host} 을 열고 '홈 화면에 추가'를 해 주세요.`),
+  ];
+}
+
+/** 받은 링크를 눌러 열린 화면(#/j/코드). 홈 화면 앱 안이면 바로 연결하고, 아니면 링크를 앱으로 가져가게 한다 */
 function joinView() {
   const join = findJoin(location.hash) ?? { error: "cut" };
   const problem = h("p", { class: "form-error", role: "alert" }, joinProblem(join));
   const parts = () => {
     if (joinProblem(join)) return [problem];
-    if (!inAppWindow()) {
-      // 받는 사람의 앱이 아직 v7이면 연결 링크를 몰라서 [받기]가 '링크를 찾지 못했어요'라고 한다
-      return [joinCard(), ...takeToApp("루트온 앱에서 연결하려면", joinLink(appBase(), join.secret),
-        "[붙여넣기]를 누른 뒤 [연결하기]를 누르세요. 링크를 찾지 못했다고 나오면 루트온을 완전히 닫았다가 다시 열어 주세요.")];
-    }
+    if (!inAppWindow()) return [joinCard(), ...takeToApp(joinLink(appBase(), join.secret))];
     const button = h("button", {
       class: "btn btn-primary", type: "button",
       onClick: () => pressJoin(button, problem, join.secret, {

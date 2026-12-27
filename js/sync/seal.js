@@ -1,8 +1,19 @@
 // 같이 보는 여행을 암호로 잠그고 여는 일, 그리고 두 폰을 잇는 연결 링크.
 // 비밀값(16바이트)은 링크와 연결한 폰에만 있다. 여기서 저장소의 방 번호와 여는 열쇠를 따로 만든다.
 // 그래서 저장소에는 방 번호와 잠근 글자만 가고, 방 번호를 알아도 내용은 못 연다.
-import { toBase64url, fromBase64url } from "../transfer.js";
 import { normalizeTrip } from "../store.js";
+
+// ---- 주소에 넣을 수 있는 글자(base64url) ----
+function toBase64url(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64url(text) {
+  const s = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
 
 const randomText = (bytes) => toBase64url(crypto.getRandomValues(new Uint8Array(bytes)));
 export const newSecret = () => randomText(16);
@@ -55,7 +66,8 @@ export async function openRoom(secret) {
 }
 
 // ---- 연결 링크 ----
-export const JOIN_ROUTE = "#/j/";
+const JOIN_ROUTE = "#/j/";
+const OLD_TRIP_ROUTE = "#/r/"; // v8까지 여행 하나를 통째로 담아 보내던 링크
 const SECRET_LENGTH = 22;
 
 /** base는 앱 주소(예: https://…/travel/) */
@@ -69,10 +81,11 @@ export function joinMessage(link) {
   ].join("\n");
 }
 
-/** 글(메시지, 링크, 주소) 어디에 있든 연결 링크의 비밀값을 찾는다: { secret } | { error: cut·bad·newer } | null(연결 링크가 아님) */
+/** 글(메시지, 링크, 주소) 어디에 있든 연결 링크의 비밀값을 찾는다: { secret } | { error: cut·bad·newer·old } | null(루트온 링크가 아님) */
 export function findJoin(text) {
-  const at = typeof text === "string" ? text.indexOf(JOIN_ROUTE) : -1;
-  if (at < 0) return null;
+  if (typeof text !== "string") return null;
+  const at = text.indexOf(JOIN_ROUTE);
+  if (at < 0) return text.includes(OLD_TRIP_ROUTE) ? { error: "old" } : null;
   const [, form, secret] = /^(?:(\d+)\.([A-Za-z0-9_-]*))?/.exec(text.slice(at + JOIN_ROUTE.length));
   if (form === undefined) return { error: "cut" };
   if (form !== "1") return { error: "newer" };

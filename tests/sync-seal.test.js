@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { newSecret, newPhone, newTag, openRoom, joinLink, joinMessage, findJoin } from "../js/sync/seal.js";
 import { makeRev } from "../js/sync/state.js";
 import { emptyState, createTrip, addItem, addCheck, getTrip } from "../js/store.js";
-import { transferLink, encodeTrip } from "../js/transfer.js";
 
 const BASE = "https://qjatlr1406-create.github.io/travel/";
 
@@ -90,12 +89,19 @@ test("the connection message carries the secret in a link", () => {
   assert.deepEqual(findJoin(`#/j/1.${secret}`), { secret });
 });
 
-test("findJoin tells a cut, damaged or newer link apart, and ignores other text", async () => {
+test("findJoin tells a cut, damaged or newer link apart, and ignores other text", () => {
   const link = joinLink(BASE, "abcdefghijklmnopqrstuv");
   assert.deepEqual(findJoin(link.slice(0, -1)), { error: "cut" });
   assert.deepEqual(findJoin(`${BASE}#/j/`), { error: "cut" });
   assert.deepEqual(findJoin(`${link}x`), { error: "bad" });
   assert.deepEqual(findJoin(link.replace("#/j/1.", "#/j/2.")), { error: "newer" });
   assert.equal(findJoin("안녕하세요"), null);
-  assert.equal(findJoin(transferLink(BASE, await encodeTrip(sampleTrip()))), null);
+  assert.equal(findJoin(undefined), null);
+});
+
+test("findJoin knows the trip links that versions up to v8 sent", () => {
+  const old = `${BASE}#/r/1.12.AAAAAAAAAAAA`;
+  assert.deepEqual(findJoin(old), { error: "old" });
+  assert.deepEqual(findJoin(`[루트온] '강릉' 일정을 보냈어요.\n${old}`), { error: "old" });
+  assert.deepEqual(findJoin(`${old}\n${BASE}#/j/1.abcdefghijklmnopqrstuv`), { secret: "abcdefghijklmnopqrstuv" }, "연결 링크도 있으면 그것을 쓴다");
 });

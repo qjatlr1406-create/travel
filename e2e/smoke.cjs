@@ -204,7 +204,7 @@ async function schedule(page, tag) {
   assert.equal(await cafe.locator(".tl-memo").innerText(), "<b>굵게</b>");
   assert.equal(await cafe.locator(".tl-memo b, .tl-memo a").count(), 0, "메모 글은 HTML로 넣지 않는다");
   assert.equal(await cafe.locator(".tl-dot").count(), 1, "고정 장소가 없으면 번호 대신 점");
-  await page.locator(".day-head .share-btn").waitFor(); // 지도 없는 국내 여행에서도 날 제목 줄에 [보내기]
+  assert.equal(await page.getByRole("button", { name: "보내기" }).count(), 0); // v9에서 뺐다: 여행은 같이 보기로 본다
   const naver = cafe.getByRole("link", { name: "네이버 지도에서 열기" });
   assert.equal(await naver.innerText(), "지도");
   assert.equal(await naver.getAttribute("href"), "https://map.naver.com/p/search/" + encodeURIComponent("안목해변 & 카페 #1"));
@@ -356,7 +356,7 @@ async function backupRestore(page, context, tag) {
 // ---- 홈 화면 앱과 오프라인: 앱 파일을 폰에 보관해 두고, 인터넷 없이 열어도 목록과 일정이 보인다 ----
 const NEW_FILES = [
   "js/route.js", "js/config.js", "js/ui.js", "js/mapPanel.js", "js/placeSearch.js", "js/maps/google.js", "js/timeWheel.js",
-  "js/rangeCalendar.js", "js/dragSort.js", "js/share.js", "js/transfer.js",
+  "js/rangeCalendar.js", "js/dragSort.js",
   "js/sync/merge.js", "js/sync/state.js", "js/sync/seal.js", "js/sync/client.js", "js/sync/view.js",
 ];
 
@@ -744,7 +744,7 @@ async function overseasTimeline(page, context, tag) {
   assert.equal(await page.locator(".map-area .fake-pin").count(), 0);
 }
 
-// ---- 카톡 보내기 ----
+// ---- 두 폰 시험의 도구 ----
 // 폰 공유 창은 가짜다: 받은 글을 __shared에 모으고, __shareMode가 ok(보냄)·abort(사용자가 닫음)·denied(열리지 않음)
 async function fakeShare(context) {
   await context.addInitScript(() => {
@@ -759,152 +759,6 @@ async function fakeShare(context) {
   });
 }
 
-// fukuokaTrip의 Day 1을 보낼 때의 글: 고정한 장소는 그 묶음이 카테고리, 장소 이름이 제목과 다르면 ' - 장소'
-const DAY1_TEXT = [
-  "[후쿠오카 여행] Day 1 · 12월 14일 (월)",
-  "※ 도착하면 호텔에 짐부터 맡기기",
-  "",
-  "10:00 하카타역 (이동)",
-  "12:00 점심 (기타)",
-  "캐널시티 하카타 (쇼핑)",
-  `${LONG_TITLE} - 博多阪急 (기타)`,
-].join("\n");
-const COPIED = "복사했어요. 카톡에 붙여 넣으세요";
-const DAY1_CHOICE = "Day 1만 · 12월 14일 (월)";
-const TRIP_CHOICE = "여행 전체 · Day 1~3";
-const APP_CHOICE = "루트온 앱으로 보내기";
-
-// [보내기] → 시트 '보내기'에서 고른다. 고르면 그 시트가 닫히고 그 글을 보낸다(복사가 막히면 '보낼 글' 시트가 새로 열린다)
-async function chooseShare(page, send, label) {
-  await send.click();
-  const sheet = page.locator("dialog[open]", { has: page.locator(".share-choices") });
-  await sheet.locator(".share-choice", { hasText: label }).click();
-  await sheet.waitFor({ state: "detached" });
-}
-
-async function shareDayFlow(page, context, tag) {
-  await fakeShare(context);
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const data = fukuokaTrip();
-  // Day 3에도 일정 하나(메모는 글에 넣지 않는다). Day 2는 비어 있다
-  data.trips[0].days["2026-12-16"] = { notice: "", items: [
-    { id: "c1", time: "09:30", title: "후쿠오카 공항", category: "transit", status: "planned", memo: "예약번호 777", place: "", done: false, pin: null },
-  ] };
-  await seed(context, data);
-  await page.goto(new URL("#/trip/t2", BASE).href);
-  await card(page, "캐널시티 하카타").waitFor();
-
-  // Day 1: 지도 판 안, 날 제목 줄 오른쪽에 [보내기](44px)
-  const send = page.locator(".sheet-scroll .day-head .share-btn");
-  await send.waitFor();
-  assert.equal(await send.innerText(), "보내기");
-  assert.equal(await send.locator("svg").count(), 1, "공유 아이콘");
-  await assertTapTargets(page, ".share-btn");
-  await assertNoDoubleTapZoom(page, ".share-btn");
-  const headOverflow = await page.locator(".day-head").evaluate((el) => el.scrollWidth - el.clientWidth);
-  assert.ok(headOverflow <= 0, `날 제목 줄이 ${headOverflow}px 넘침`);
-  await page.screenshot({ path: path.join(SHOTS, `${tag}-share.png`) });
-
-  // 누르면 시트 '보내기': 그날만 / 여행 전체 / 취소. 아직 아무것도 보내지 않았다
-  await send.click();
-  const choose = page.locator("dialog[open]");
-  await choose.waitFor();
-  assert.equal(await choose.locator(".sheet-title").innerText(), "보내기");
-  assert.deepEqual(await choose.locator(".share-choice").allInnerTexts(), [DAY1_CHOICE, TRIP_CHOICE, APP_CHOICE]);
-  await assertTapTargets(page, ".share-choice");
-  await assertNoDoubleTapZoom(page, ".share-choice");
-  assert.equal(await page.evaluate(() => window.__shared.length), 0);
-  await page.screenshot({ path: path.join(SHOTS, `${tag}-share-choice.png`) });
-
-  // 그날만: 시트가 닫히고 폰 공유 창이 그날 글을 받는다. 알림은 없다
-  await choose.locator(".share-choice", { hasText: DAY1_CHOICE }).click();
-  await choose.waitFor({ state: "detached" });
-  await page.waitForFunction(() => window.__shared.length === 1);
-  assert.deepEqual(await page.evaluate(() => window.__shared), [{ text: DAY1_TEXT }]);
-  await page.waitForTimeout(300);
-  assert.equal(await page.locator(".toast").count(), 0);
-  assert.equal(await page.locator("dialog[open]").count(), 0);
-
-  // 여행 전체: 첫 줄은 머리줄과 같은 기간, 일정 없는 Day 2는 빠지고, 메모는 넣지 않는다
-  const period = (await page.locator(".trip-dates").innerText()).split(" · ")[0];
-  const TRIP_TEXT = [
-    `[후쿠오카 여행] ${period}`,
-    "",
-    DAY1_TEXT.replace("[후쿠오카 여행] ", "").replace("\n\n", "\n"),
-    "",
-    "Day 3 · 12월 16일 (수)\n09:30 후쿠오카 공항 (이동)",
-  ].join("\n");
-  await chooseShare(page, send, TRIP_CHOICE);
-  await page.waitForFunction(() => window.__shared.length === 2);
-  assert.deepEqual(await page.evaluate(() => window.__shared[1]), { text: TRIP_TEXT });
-  assert.ok(!TRIP_TEXT.includes("예약번호"), "메모가 들어갔다");
-
-  // [취소]: 아무것도 보내지 않는다
-  await send.click();
-  await choose.getByRole("button", { name: "취소", exact: true }).click();
-  await choose.waitFor({ state: "detached" });
-  await page.waitForTimeout(300);
-  assert.equal(await page.evaluate(() => window.__shared.length), 2, "취소했는데 보냈다");
-
-  // 사용자가 공유 창을 닫으면(취소) 아무 일도 없다
-  await page.evaluate(() => { window.__shareMode = "abort"; });
-  await chooseShare(page, send, DAY1_CHOICE);
-  await page.waitForFunction(() => window.__shared.length === 3);
-  await page.waitForTimeout(300);
-  assert.equal(await page.locator(".toast").count(), 0, "취소했는데 알림이 떴다");
-  assert.equal(await page.locator("dialog[open]").count(), 0, "취소했는데 시트가 열렸다");
-
-  // 공유 창이 취소가 아닌 이유로 열리지 않으면 복사로 넘어간다
-  await page.evaluate(() => { window.__shareMode = "denied"; });
-  await chooseShare(page, send, DAY1_CHOICE);
-  await page.locator(".toast", { hasText: COPIED }).waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), DAY1_TEXT);
-
-  // 공유 창이 없는 브라우저(노트북 등): 글을 복사하고 알린다
-  await page.evaluate(async () => {
-    delete Navigator.prototype.share;
-    document.querySelector(".toast")?.remove();
-    await navigator.clipboard.writeText("");
-  });
-  await chooseShare(page, send, DAY1_CHOICE);
-  await page.locator(".toast", { hasText: COPIED }).waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), DAY1_TEXT);
-
-  // 복사도 안 되면 '보낼 글' 시트를 열어 길게 눌러 복사하게 한다
-  await page.evaluate(() => {
-    document.querySelector(".toast")?.remove();
-    navigator.clipboard.writeText = () => Promise.reject(new DOMException("막힘", "NotAllowedError"));
-  });
-  await chooseShare(page, send, DAY1_CHOICE);
-  const sheet = page.locator("dialog[open]");
-  await sheet.waitFor();
-  assert.equal(await sheet.locator(".sheet-title").innerText(), "보낼 글");
-  assert.equal(await sheet.locator("#share-text").inputValue(), DAY1_TEXT);
-  assert.equal(await sheet.locator("#share-text").getAttribute("readonly"), "");
-  await sheet.getByText("길게 눌러 복사하세요").waitFor();
-  assert.equal(await page.locator(".toast").count(), 0);
-  await assertInputFont(page, "#share-text");
-  await sheet.getByRole("button", { name: "닫기", exact: true }).click();
-  await sheet.waitFor({ state: "detached" });
-
-  // 편집 중에는 [보내기]가 없다
-  await page.getByRole("button", { name: "편집", exact: true }).click();
-  await page.locator(".tl-edit").first().waitFor();
-  assert.equal(await page.locator(".share-btn").count(), 0, "편집 중에 [보내기]가 보인다");
-  await page.getByRole("button", { name: "완료", exact: true }).click();
-  await send.waitFor();
-
-  // 일정이 없는 날에도 [보내기]는 있고, 시트에는 '여행 전체'와 '루트온 앱으로'만 있다
-  await page.locator(".day-pill", { hasText: "Day 2" }).click();
-  await page.locator(".day-heading", { hasText: "Day 2" }).waitFor();
-  await send.click();
-  await choose.waitFor();
-  assert.deepEqual(await choose.locator(".share-choice").allInnerTexts(), [TRIP_CHOICE, APP_CHOICE]);
-  await choose.getByRole("button", { name: "취소", exact: true }).click();
-  await choose.waitFor({ state: "detached" });
-}
-
-// ---- 루트온 앱으로 보내기: 링크에 여행을 통째로 담아 다른 폰의 루트온 [받기]로 ----
 const deviceOf = (tag) => DEVICES.find(([, t]) => t === tag)[0];
 
 /** 다른 폰: 저장 공간이 따로인 새 context. standalone이면 홈 화면 앱 안처럼 보이게 한다 */
@@ -928,171 +782,6 @@ async function otherPhone(context, tag, { standalone = false } = {}) {
 }
 
 const storedTrips = async (page) => JSON.parse(await page.evaluate(() => localStorage.getItem("travel-app:v2"))).trips;
-// 오간 내용 비교: 일정·체크리스트 번호는 받는 폰이 새로 붙이므로 빼고 본다
-const tripContent = (trip) => ({
-  id: trip.id, name: trip.name, start: trip.start, end: trip.end, region: trip.region,
-  days: Object.entries(trip.days).filter(([, d]) => d.notice || d.items.length)
-    .map(([date, d]) => [date, d.notice, d.items.map((i) => [i.time, i.title, i.memo, i.place, i.done, i.pin?.placeId ?? null, i.pin?.lat ?? null])]),
-  checklist: (trip.checklist ?? []).map((c) => [c.text, c.done, c.group]),
-});
-
-async function appTransfer(page, context, tag) {
-  await fakeShare(context);
-  const data = fukuokaTrip();
-  const sentTrip = data.trips[0];
-  sentTrip.days["2026-12-16"] = { notice: "체크아웃 11시", items: [
-    { id: "c1", time: "09:30", title: "후쿠오카 공항", category: "transit", memo: "예약번호 777", place: "", done: false, pin: null },
-  ] };
-  sentTrip.checklist = [{ id: "k1", text: "여권", done: true, group: "pack" }, { id: "k2", text: "로이스 초콜릿", done: false, group: "buy" }];
-  await seed(context, data);
-  await page.goto(new URL("#/trip/t2", BASE).href);
-  await card(page, "캐널시티 하카타").waitFor();
-
-  // 보내는 폰: [보내기] → 시트에 묶음 설명 두 줄 → '루트온 앱으로 보내기' → 공유 창이 세 줄 글을 받는다
-  await page.locator(".sheet-scroll .day-head .share-btn").click();
-  const choose = page.locator("dialog[open]", { has: page.locator(".share-choices") });
-  await choose.waitFor();
-  assert.deepEqual(await choose.locator(".share-group").allInnerTexts(),
-    ["글로 보내기 · 카톡에서 바로 읽어요", "루트온 앱으로 · 받는 사람 앱에 여행이 통째로 들어가요"]);
-  await assertTapTargets(page, ".share-choice");
-  await page.screenshot({ path: path.join(SHOTS, `${tag}-transfer-choice.png`) });
-  await choose.locator(".share-choice", { hasText: APP_CHOICE }).click(); // 코드를 다 만들 때까지 누를 수 없다(click이 기다린다)
-  await choose.waitFor({ state: "detached" });
-  await page.waitForFunction(() => window.__shared.length === 1);
-  const lines = (await page.evaluate(() => window.__shared[0].text)).split("\n");
-  assert.equal(lines.length, 3);
-  assert.equal(lines[0], "[루트온] '후쿠오카 여행' 일정을 보냈어요.");
-  assert.equal(lines[1], "받는 법: 링크를 눌러 안내를 따라 주세요. 링크가 접혀 있으면 [전체보기]를 먼저 눌러요.");
-  const link = lines[2];
-  assert.match(link, /^.+#\/r\/1\.\d+\.[A-Za-z0-9_-]+$/);
-  assert.ok(link.startsWith(`${BASE}#/r/`), link.slice(0, 60));
-
-  // 받는 폰에서 링크를 누르면(카톡 안 브라우저처럼 홈 화면 앱이 아닌 곳) 안내 화면: 미리보기, 세 단계, [복사]
-  const b = await otherPhone(context, tag);
-  await b.page.goto(link);
-  const view = b.page.locator(".receive-view");
-  await view.locator(".receive-card").waitFor();
-  assert.equal(await view.locator(".receive-card .trip-name").innerText(), "후쿠오카 여행");
-  assert.match(await view.locator(".receive-card .receive-sub").innerText(), /^(2026\.)?12\.14\(월\) – 12\.16\(수\) · 일정 5개$/);
-  assert.deepEqual(await view.locator(".receive-steps li").allInnerTexts(), [
-    "아래 [복사]를 누르세요.",
-    "루트온 앱을 열고 '내 여행' 화면의 [받기]를 누르세요. 여행이 열려 있으면 왼쪽 위 <를 먼저 눌러요.",
-    "[붙여넣기]를 누른 뒤 [넣기](이미 받은 여행이면 [바꾸기])를 누르세요.",
-  ]);
-  const host = BASE.replace(/^https?:\/\//, "").replace(/\/$/, "");
-  assert.ok((await view.locator(".receive-install").innerText()).includes(host), "설치 안내에 앱 주소");
-  // 안내 글은 낱말 중간에서 줄을 바꾸지 않는다([바|꾸기] 같은 줄바꿈 막기)
-  assert.deepEqual(await view.locator(".receive-steps, .receive-install, .receive-note")
-    .evaluateAll((els) => [...new Set(els.map((el) => getComputedStyle(el).wordBreak))]), ["keep-all"]);
-  assert.equal(await view.getByRole("button", { name: "넣기", exact: true }).count(), 0, "홈 화면 앱이 아닌 곳에서는 넣지 않는다");
-  await assertTapTargets(b.page, ".receive-view .btn");
-  await assertNoDoubleTapZoom(b.page, ".receive-view .btn");
-  await b.page.screenshot({ path: path.join(SHOTS, `${tag}-transfer-link.png`) });
-  await view.getByRole("button", { name: "복사", exact: true }).click();
-  await b.page.locator(".toast", { hasText: "복사했어요. 루트온 앱에서 [받기]를 누르세요" }).waitFor();
-  assert.equal(await b.page.evaluate(() => navigator.clipboard.readText()), link);
-
-  // 그 폰의 루트온: 빈 목록에도 [받기] → [붙여넣기] → 미리보기 → [넣기] → 그 여행 화면
-  await b.page.goto(BASE);
-  await seen(b.page, "아직 여행이 없어요");
-  const receiveBtn = b.page.getByRole("button", { name: "받기", exact: true });
-  await assertTapTargets(b.page, ".list-top .pill-btn");
-  await receiveBtn.click();
-  const sheet = b.page.locator("dialog[open]");
-  await sheet.waitFor();
-  assert.equal(await sheet.locator(".sheet-title").innerText(), "받기");
-  const put = sheet.getByRole("button", { name: "넣기", exact: true });
-  assert.equal(await put.isDisabled(), true, "붙여 넣기 전에는 넣을 수 없다");
-  await assertInputFont(b.page, "#receive-text");
-  await assertTapTargets(b.page, "dialog[open] .btn");
-  await sheet.getByRole("button", { name: "붙여넣기", exact: true }).click();
-  await sheet.locator(".receive-card .trip-name", { hasText: "후쿠오카 여행" }).waitFor();
-  assert.equal(await sheet.locator(".receive-note").count(), 0, "처음 받는 여행에는 덧붙일 말이 없다");
-  assert.equal(await put.isDisabled(), false);
-  await b.page.screenshot({ path: path.join(SHOTS, `${tag}-transfer-receive.png`) });
-  await put.click();
-  await sheet.waitFor({ state: "detached" });
-  await b.page.locator(".toast", { hasText: "'후쿠오카 여행'을 넣었어요" }).waitFor();
-  assert.match(b.page.url(), /#\/trip\/t2$/);
-  await card(b.page, "캐널시티 하카타").waitFor();
-  const [got] = await storedTrips(b.page);
-  assert.deepEqual(tripContent(got), tripContent(sentTrip), "일정·핀·메모·안내·체크리스트가 같다");
-
-  // 받는 폰에서 고친 뒤 다시 받으면: 미리보기가 바꾼다고 알리고, 버튼은 [바꾸기]. 여행은 하나 그대로
-  await b.page.evaluate(() => {
-    const s = JSON.parse(localStorage.getItem("travel-app:v2"));
-    s.trips[0].name = "바뀐 이름";
-    s.trips[0].days["2026-12-14"].items.pop();
-    localStorage.setItem("travel-app:v2", JSON.stringify(s));
-  });
-  await b.page.goto(`${BASE}#/`); // 주소 없이 열면 마지막 여행이 열리므로 목록을 직접 연다
-  await b.page.reload();
-  await seen(b.page, "바뀐 이름");
-  await receiveBtn.click();
-  await sheet.waitFor();
-  await sheet.locator("#receive-text").fill(`받은 거예요\n${link}`); // 칸을 길게 눌러 붙여 넣은 것과 같다
-  await sheet.locator(".receive-card .trip-name", { hasText: "후쿠오카 여행" }).waitFor();
-  assert.equal(await sheet.locator(".receive-note").innerText(), "이 폰의 '바뀐 이름'을 받은 내용으로 바꿔요. 이 폰에서 고친 내용은 사라져요.");
-  assert.equal(await put.count(), 0);
-  await sheet.getByRole("button", { name: "바꾸기", exact: true }).click();
-  await sheet.waitFor({ state: "detached" });
-  await b.page.locator(".toast", { hasText: "'후쿠오카 여행'을 바꿨어요" }).waitFor();
-  const again = await storedTrips(b.page);
-  assert.equal(again.length, 1);
-  assert.deepEqual(tripContent(again[0]), tripContent(sentTrip));
-
-  // 잘린 링크: 받기 시트와 링크 화면 모두 [전체보기] 안내
-  await b.page.goto(`${BASE}#/`);
-  await receiveBtn.click();
-  await sheet.locator("#receive-text").fill(link.slice(0, 500));
-  await sheet.locator(".form-error", { hasText: "링크가 잘렸어요." }).waitFor();
-  assert.equal(await put.isDisabled(), true);
-  assert.equal(await sheet.locator(".receive-card").count(), 0);
-  // 엉뚱한 글
-  await sheet.locator("#receive-text").fill("안녕하세요");
-  await sheet.locator(".form-error", { hasText: "루트온 링크를 찾지 못했어요." }).waitFor();
-  // 클립보드 읽기가 막힌 폰: [붙여넣기]를 누르면 칸을 길게 눌러 붙여 넣으라고 알린다
-  await b.page.evaluate(() => {
-    navigator.clipboard.readText = () => Promise.reject(new DOMException("막힘", "NotAllowedError"));
-  });
-  await sheet.getByRole("button", { name: "붙여넣기", exact: true }).click();
-  await sheet.locator(".form-error", { hasText: "위 칸을 길게 눌러 붙여넣기를 해 주세요." }).waitFor();
-  await sheet.getByRole("button", { name: "취소", exact: true }).click();
-  await sheet.waitFor({ state: "detached" });
-  await b.page.goto(link.slice(0, 500));
-  await view.locator(".form-error",
-    { hasText: "링크가 잘렸어요. 카톡으로 돌아가 메시지의 [전체보기]를 누른 뒤, 거기서 링크를 다시 눌러 주세요." }).waitFor();
-  assert.equal(await view.getByRole("button", { name: "복사", exact: true }).count(), 0);
-  await b.other.close();
-
-  // 이름만 같은 다른 여행이 있는 폰: 하나 더 생긴다고 알리고 [넣기]
-  const c = await otherPhone(context, tag);
-  await seed(c.other, { version: 2, lastTripId: null, trips: [
-    { id: "mine", name: "후쿠오카 여행", start: "2026-12-14", end: "2026-12-16", region: "overseas", dest: null, days: {} },
-  ] });
-  await c.page.goto(BASE);
-  await c.page.getByRole("button", { name: "받기", exact: true }).click();
-  const sheetC = c.page.locator("dialog[open]");
-  await sheetC.locator("#receive-text").fill(link);
-  await sheetC.locator(".receive-note", { hasText: "이름이 같은 여행이 따로 있어요. 하나 더 생겨요." }).waitFor();
-  await sheetC.getByRole("button", { name: "넣기", exact: true }).click();
-  await c.page.locator(".toast", { hasText: "'후쿠오카 여행'을 넣었어요" }).waitFor();
-  assert.deepEqual((await storedTrips(c.page)).map((t) => t.id), ["mine", "t2"]);
-  await c.other.close();
-
-  // 홈 화면 앱 안에서 링크가 열리면: [복사] 대신 미리보기와 [넣기]가 바로 나온다
-  const d = await otherPhone(context, tag, { standalone: true });
-  await d.page.goto(link);
-  const viewD = d.page.locator(".receive-view");
-  await viewD.locator(".receive-card .trip-name", { hasText: "후쿠오카 여행" }).waitFor();
-  assert.equal(await viewD.getByRole("button", { name: "복사", exact: true }).count(), 0);
-  await viewD.getByRole("button", { name: "넣기", exact: true }).click();
-  await d.page.locator(".toast", { hasText: "'후쿠오카 여행'을 넣었어요" }).waitFor();
-  await card(d.page, "캐널시티 하카타").waitFor();
-  await d.other.close();
-
-  assert.deepEqual([...b.errors, ...c.errors, ...d.errors], [], "받는 폰 페이지 오류");
-}
 
 // ---- 여행 기간 달력 ----
 // p1: 올해가 아닌 여행(2027.2.14~15), 2.15에 일정이 하나 있다
@@ -2082,10 +1771,10 @@ async function tripList(page, context, tag) {
   assert.equal(await hero.locator(".trip-dest").innerText(), "후쿠오카시 · 일본");
   assert.match(await hero.locator(".hero-band").getAttribute("class"), /\bhero-overseas\b/);
 
-  // A 다이어리: 아이보리 바탕, 모래색 [받기]·[백업], 어두운 [+ 새 여행]
+  // A 다이어리: 아이보리 바탕, 모래색 [백업], 어두운 [+ 새 여행]
   const bgOf = (loc) => loc.evaluate((el) => getComputedStyle(el).backgroundColor);
   assert.equal(await bgOf(page.locator("body")), "rgb(250, 246, 239)");
-  assert.deepEqual(await page.locator(".list-top .pill-btn").allInnerTexts(), ["받기", "백업"]);
+  assert.deepEqual(await page.locator(".list-top .pill-btn").allInnerTexts(), ["백업"]);
   for (const pill of await page.locator(".list-top .pill-btn").all()) assert.equal(await bgOf(pill), "rgb(241, 232, 218)");
   assert.equal(await bgOf(page.locator(".new-trip")), "rgb(43, 42, 40)");
   // 큰 카드: 모래색 띠, 흰 동그라미 안 비행기, 지구 아이콘 '해외' 알약, D-3은 32px #C0390B
@@ -2405,8 +2094,10 @@ async function editItem(page, title, fields) {
   await sheet.waitFor({ state: "detached" });
 }
 
+/** '같이 보기' 화면의 [받은 링크 넣기]에 글을 붙여 넣는다 */
 async function pasteLink(page, link) {
-  await page.getByRole("button", { name: "받기", exact: true }).click();
+  await goto(page, "#/sync");
+  await page.getByRole("button", { name: "받은 링크 넣기", exact: true }).click();
   const sheet = page.locator("dialog[open]");
   await sheet.locator("#receive-text").fill(link);
   return { sheet, join: sheet.getByRole("button", { name: "연결하기", exact: true }), error: sheet.locator(".form-error") };
@@ -2456,8 +2147,8 @@ async function shareTrips(page, context, tag) {
     assert.equal(await screen.locator("h1").innerText(), "같이 보기");
     await screen.getByText("고른 여행을 두 폰에서 같이 보고 같이 고칠 수 있어요.").waitFor();
     assert.deepEqual(await screen.locator(".receive-steps li").allInnerTexts(), [
-      "아래 [연결 링크 보내기]로 상대에게 링크를 보내요.",
-      "상대가 루트온 [받기]에 링크를 붙여 넣으면 연결돼요.",
+      "한 폰에서 [연결 링크 보내기]로 상대에게 링크를 보내요.",
+      "상대는 이 화면에서 [받은 링크 넣기]를 눌러 연결해요.",
       "여행 설정에서 [같이 보기]를 켠 여행만 상대 폰에도 보여요.",
     ]);
     await screen.getByText("링크가 있으면 누구나 같이 보는 여행을 보고 고칠 수 있어요. 같이 볼 사람에게만 보내세요.").waitFor();
@@ -2490,24 +2181,37 @@ async function shareTrips(page, context, tag) {
       "같이 보는 여행이 이 폰에도 나타나요. 이 폰에만 있는 여행은 상대에게 보이지 않아요.");
     assert.deepEqual(await guide.locator(".receive-steps li").allInnerTexts(), [
       "아래 [복사]를 누르세요.",
-      "루트온 앱을 열고 '내 여행' 화면의 [받기]를 누르세요. 여행이 열려 있으면 왼쪽 위 <를 먼저 눌러요.",
-      "[붙여넣기]를 누른 뒤 [연결하기]를 누르세요. 링크를 찾지 못했다고 나오면 루트온을 완전히 닫았다가 다시 열어 주세요.",
+      "루트온 앱을 열고 '내 여행' 화면 맨 아래 [다른 폰과 같이 보기]를 누르세요. 여행이 열려 있으면 왼쪽 위 <를 먼저 눌러요.",
+      "[받은 링크 넣기] → [붙여넣기] → [연결하기]를 차례로 누르세요. [받은 링크 넣기]가 안 보이면 루트온을 완전히 닫았다가 다시 열어 주세요.",
     ]);
+    const host = BASE.replace(/^https?:\/\//, "").replace(/\/$/, "");
+    assert.ok((await guide.locator(".receive-install").innerText()).includes(host), "설치 안내에 앱 주소");
+    // 안내 글은 낱말 중간에서 줄을 바꾸지 않는다([연|결하기] 같은 줄바꿈 막기)
+    assert.deepEqual(await guide.locator(".receive-steps, .receive-install, .receive-sub")
+      .evaluateAll((els) => [...new Set(els.map((el) => getComputedStyle(el).wordBreak))]), ["keep-all"]);
+    await assertTapTargets(b.page, ".receive-view .btn, .receive-view .icon-btn");
+    await assertNoDoubleTapZoom(b.page, ".receive-view .btn");
     assert.equal(await guide.getByRole("button", { name: "연결하기" }).count(), 0, "홈 화면 앱이 아닌 곳에서는 연결하지 않는다");
     await b.page.screenshot({ path: path.join(SHOTS, `${tag}-sync-link.png`) });
     await guide.getByRole("button", { name: "복사", exact: true }).click();
-    await b.page.locator(".toast", { hasText: "복사했어요. 루트온 앱에서 [받기]를 누르세요" }).waitFor();
+    await b.page.locator(".toast", { hasText: "복사했어요. 이제 루트온 앱을 열어 주세요" }).waitFor();
     assert.equal(await b.page.evaluate(() => navigator.clipboard.readText()), link);
 
-    // 그 폰의 루트온 [받기] → [붙여넣기] → [연결하기]
+    // 안내대로: 그 폰의 루트온 [다른 폰과 같이 보기] → [받은 링크 넣기] → [붙여넣기] → [연결하기]
     await b.page.goto(`${BASE}#/`);
-    await b.page.getByRole("button", { name: "받기", exact: true }).click();
+    await b.page.locator("a.sync-row").click();
+    await b.page.getByRole("button", { name: "받은 링크 넣기", exact: true }).click();
     const sheet = b.page.locator("dialog[open]");
+    assert.equal(await sheet.locator(".sheet-title").innerText(), "받은 링크 넣기");
+    assert.equal(await sheet.getByRole("button", { name: "연결하기", exact: true }).isDisabled(), true, "붙여 넣기 전에는 연결할 수 없다");
+    await assertInputFont(b.page, "#receive-text");
+    await assertTapTargets(b.page, "dialog[open] .btn");
     await sheet.getByRole("button", { name: "붙여넣기", exact: true }).click();
     await sheet.locator(".receive-card .trip-name", { hasText: "다른 폰과 같이 보기" }).waitFor();
     await b.page.screenshot({ path: path.join(SHOTS, `${tag}-sync-join.png`) });
     await sheet.getByRole("button", { name: "연결하기", exact: true }).click();
     await sheet.waitFor({ state: "detached" });
+    await b.page.waitForURL(/#\/$/); // 같이 보는 여행이 나타날 목록으로 간다
     await b.page.locator(".toast", { hasText: "다른 폰과 연결했어요" }).waitFor();
     await syncLine(b.page, "다른 폰과 연결됐어요").waitFor({ timeout: SOON });
     assert.equal(await b.page.locator(".sync-row").count(), 0);
@@ -2627,7 +2331,7 @@ async function shareTrips(page, context, tag) {
     // 연결 화면(연결 뒤): 같이 보는 여행, 링크 다시 보내기, 끊기
     await goto(page, "#/sync");
     assert.deepEqual(await screen.locator(".sync-trips a").allInnerTexts(), ["강릉 주말"]);
-    await assertTapTargets(page, ".sync-view a, .sync-view button");
+    await assertTapTargets(page, ".sync-view a, .sync-view button:visible");
     await page.screenshot({ path: path.join(SHOTS, `${tag}-sync-screen.png`) });
     await screen.getByRole("button", { name: "연결 링크 보내기", exact: true }).click();
     assert.equal((await page.evaluate(() => window.__shared.at(-1).text)).split("\n").at(-1), link, "폰을 바꿔도 같은 링크로 연결한다");
@@ -2687,17 +2391,40 @@ async function joinProblems(page, context, tag) {
       await says(unknown, "지금은 연결할 수 없어요. 잠시 뒤 다시 눌러 주세요.");
       store.setDown(false);
     }
-    // 잘린 링크, 망가진 링크, 더 새 버전의 링크
+    // 잘린 링크, 망가진 링크, 더 새 버전의 링크, 링크가 아닌 글, v8까지 여행을 담아 보내던 링크
     const input = unknown.sheet.locator("#receive-text");
-    for (const [secret, text] of [["1.abc", "링크가 잘렸어요."], [`1.${newSecret()}x`, "망가진 링크예요."], [`2.${newSecret()}`, "보낸 쪽 루트온이 더 새 버전이에요."]]) {
-      await input.fill(`${BASE}#/j/${secret}`);
-      await unknown.error.filter({ hasText: text }).waitFor();
-      assert.equal(await unknown.join.count(), 0);
+    for (const [text, why] of [
+      [`${BASE}#/j/1.abc`, "링크가 잘렸어요."],
+      [`${BASE}#/j/1.${newSecret()}x`, "망가진 링크예요."],
+      [`${BASE}#/j/2.${newSecret()}`, "보낸 쪽 루트온이 더 새 버전이에요."],
+      ["안녕하세요", "연결 링크를 찾지 못했어요."],
+      [`[루트온] '강릉' 일정을 보냈어요.\n${OLD_TRIP_LINK}`, OLD_LINK_TEXT],
+    ]) {
+      await input.fill(text);
+      await unknown.error.filter({ hasText: why }).waitFor();
+      assert.equal(await unknown.join.isDisabled(), true, why);
+      assert.equal(await unknown.sheet.locator(".receive-card").count(), 0, why);
     }
+    // 클립보드가 비었거나 읽기가 막힌 폰: 칸을 길게 눌러 붙여 넣게 한다
+    const paste = unknown.sheet.getByRole("button", { name: "붙여넣기", exact: true });
+    await page.evaluate(() => { navigator.clipboard.readText = async () => " "; });
+    await paste.click();
+    await unknown.error.filter({ hasText: "복사한 글이 없어요. 받은 메시지를 길게 눌러 복사해 주세요." }).waitFor();
+    await page.evaluate(() => {
+      navigator.clipboard.readText = () => Promise.reject(new DOMException("막힘", "NotAllowedError"));
+    });
+    await paste.click();
+    await unknown.error.filter({ hasText: "위 칸을 길게 눌러 붙여넣기를 해 주세요." }).waitFor();
     await unknown.sheet.getByRole("button", { name: "취소", exact: true }).click();
-    assert.equal(await page.locator(".sync-line").count(), 0, "아직 연결되지 않았다");
+    await goto(page, "#/");
+    await page.locator("a.sync-row").waitFor(); // 아직 연결되지 않았다
+    // 그 링크를 누르면(카톡에서) 빈 목록이 아니라 까닭이 나온다. 목록만 보이면 받은 여행이 없어진 줄 안다
+    await page.goto(OLD_TRIP_LINK);
+    await page.locator(".receive-view .form-error", { hasText: OLD_LINK_TEXT }).waitFor();
+    assert.equal(await page.locator(".receive-view .btn").count(), 0);
+    await page.screenshot({ path: path.join(SHOTS, `${tag}-old-link.png`) });
 
-    // 이미 연결된 폰: 같은 링크, 다른 폰과 이어진 링크
+    // 연결한 폰의 '같이 보기' 화면
     const mine = newSecret(), theirs = newSecret();
     const b = await otherPhone(context, tag);
     await useSync(b.other, store.url);
@@ -2708,16 +2435,13 @@ async function joinProblems(page, context, tag) {
     await first.join.click();
     await first.sheet.waitFor({ state: "detached" });
     await syncLine(page, "다른 폰과 연결됐어요").waitFor({ timeout: SOON });
-    const again = await pasteLink(page, joinLinkOf(mine));
-    await again.join.click();
-    await says(again, "이미 연결된 폰이에요.");
-    await again.sheet.locator("#receive-text").fill(joinLinkOf(theirs));
-    await again.join.click();
-    await says(again, "이미 다른 폰과 연결돼 있어요. 바꾸려면 '같이 보기' 화면에서 [연결 끊기]를 먼저 해 주세요.");
-    await again.sheet.getByRole("button", { name: "취소", exact: true }).click();
+    await goto(page, "#/sync");
+    await page.locator(".sync-state", { hasText: "다른 폰과 연결됐어요" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "받은 링크 넣기" }).count(), 0, "다른 폰과 연결돼 있으면 더 넣을 것이 없다");
 
     // 혼자 링크만 만들어 본 폰은 묻지 않고 새 방으로 옮긴다. 홈 화면 앱 안에서 열린 링크 화면에는 [연결하기]가 바로 있다
     const c = await otherPhone(context, tag, { standalone: true });
+    questions(c.page, { accept: true });
     await fakeShare(c.other);
     await useSync(c.other, store.url);
     await c.page.goto(`${BASE}#/sync`);
@@ -2735,16 +2459,41 @@ async function joinProblems(page, context, tag) {
     assert.equal((await phonesOf()).length, 1, "보내자마자 앱을 나가면 방이 없다");
     await setHidden(c.page, false);
     await c.page.locator(".sync-state", { hasText: "아직 연결한 폰이 없어요" }).waitFor({ timeout: SOON });
-    await goto(c.page, `#/j/1.${mine}`);
-    const view = c.page.locator(".receive-view");
-    await view.getByRole("button", { name: "연결하기", exact: true }).click();
+    // 둘 다 [연결 링크 보내기]를 눌러 버렸을 때: 아직 혼자인 폰에는 [받은 링크 넣기]가 있다. 자기 링크로는 연결되지 않는다
+    const own = await pasteLink(c.page, linkOfC);
+    await own.join.click();
+    await says(own, "이미 연결된 폰이에요.");
+    await own.sheet.locator("#receive-text").fill(joinLinkOf(mine));
+    await own.join.click();
+    await own.sheet.waitFor({ state: "detached" });
     await c.page.waitForURL(/#\/$/);
     await syncLine(c.page, "다른 폰과 연결됐어요").waitFor({ timeout: SOON });
     for (let i = 0; i < 30 && (await phonesOf()).length; i++) await page.waitForTimeout(100);
     assert.deepEqual(await phonesOf(), [], "혼자 있던 방은 비운다");
+
+    // 홈 화면 앱 안에서 링크가 열리면 [연결하기]가 바로 있다. 이미 연결된 폰: 같은 링크, 다른 폰과 이어진 링크
+    const view = c.page.locator(".receive-view");
+    for (const [secret, why] of [
+      [mine, "이미 연결된 폰이에요."],
+      [theirs, "이미 다른 폰과 연결돼 있어요. 바꾸려면 '같이 보기' 화면에서 [연결 끊기]를 먼저 해 주세요."],
+    ]) {
+      await goto(c.page, `#/j/1.${secret}`);
+      await view.getByRole("button", { name: "연결하기", exact: true }).click();
+      await view.locator(".form-error", { hasText: why }).waitFor();
+    }
+    await goto(c.page, "#/");
+    // 방금 끊은 폰은 링크를 눌러 다시 연결할 수 있다
+    await goto(c.page, "#/sync");
+    await c.page.getByRole("button", { name: "연결 끊기", exact: true }).click();
+    await c.page.locator(".sync-view .receive-steps").waitFor();
+    await goto(c.page, `#/j/1.${mine}`);
+    await view.getByRole("button", { name: "연결하기", exact: true }).click();
+    await c.page.waitForURL(/#\/$/);
+    await syncLine(c.page, "다른 폰과 연결됐어요").waitFor({ timeout: SOON });
     assert.deepEqual([...b.errors, ...c.errors].filter(notNetwork), []);
 
     // 저장소가 멈추면 목록에 알리고, 되살아나면 저절로 다시 맞춘다
+    await goto(page, "#/");
     if (store.setDown) {
       store.setDown(true);
       await syncLine(page, "지금은 맞출 수 없어요. 여행은 이 폰에 그대로 있어요").waitFor({ timeout: 8000 });
@@ -2752,7 +2501,7 @@ async function joinProblems(page, context, tag) {
       await syncLine(page, "다른 폰과 연결됐어요").waitFor({ timeout: 15_000 });
     }
     for (const p of [b.page, c.page, page]) { // 진짜 저장소에 시험용 방을 남기지 않는다
-      p.on("dialog", (d) => d.accept().catch(() => {}));
+      if (p !== c.page) p.on("dialog", (d) => d.accept().catch(() => {}));
       await goto(p, "#/sync");
       await p.getByRole("button", { name: "연결 끊기", exact: true }).click();
       await p.locator(".sync-view .receive-steps").waitFor();
@@ -2760,6 +2509,73 @@ async function joinProblems(page, context, tag) {
     }
     await b.other.close();
     await c.other.close();
+  } finally {
+    store.close();
+  }
+}
+
+// v8까지 '루트온 앱으로 보내기'가 만들던 링크의 모양
+const OLD_TRIP_LINK = `${BASE}#/r/1.12.AAAAAAAAAAAA`;
+const OLD_LINK_TEXT = "이 링크로는 이제 여행을 넣을 수 없어요. 여행을 같이 보려면 보낸 사람에게 연결 링크를 보내 달라고 해 주세요.";
+
+/** [연결 링크 보내기]는 그 폰이 되는 대로 보낸다: 공유 창 → 복사 → 글이 든 시트 */
+async function sendLink(page, context) {
+  const store = await syncStore();
+  try {
+    await fakeShare(context);
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await useSync(context, store.url);
+    await seed(context, syncTrips());
+    await page.goto(`${BASE}#/sync`);
+    const send = page.getByRole("button", { name: "연결 링크 보내기", exact: true });
+    const shared = () => page.evaluate(() => window.__shared.map((data) => data.text));
+    const toasts = page.locator(".toast");
+    const sheet = page.locator("dialog[open]");
+    const quiet = async (why) => {
+      await page.waitForTimeout(300);
+      assert.equal(await toasts.count(), 0, `${why} 알림이 떴다`);
+      assert.equal(await sheet.count(), 0, `${why} 시트가 열렸다`);
+    };
+
+    // 공유 창으로 보냈으면 더 알릴 것이 없다. 사용자가 공유 창을 닫아도(취소) 그만이다
+    await send.click();
+    await quiet("보냈는데");
+    await page.evaluate(() => { window.__shareMode = "abort"; });
+    await send.click();
+    await quiet("취소했는데");
+    const [text, ...rest] = await shared();
+    assert.match(text, /^\[루트온\] 여행을 같이 보려면 이 링크로 폰을 연결해 주세요\.\n.+\n.+#\/j\/1\.[A-Za-z0-9_-]{22}$/);
+    assert.deepEqual(rest, [text], "다시 보내도 같은 링크다");
+
+    // 공유 창이 취소가 아닌 까닭으로 열리지 않거나 없는 브라우저(노트북 등): 글을 복사하고 알린다
+    const copied = async (prepare) => {
+      await page.evaluate(() => navigator.clipboard.writeText(""));
+      await page.evaluate(prepare);
+      await send.click();
+      await toasts.filter({ hasText: "복사했어요. 카톡에 붙여 넣으세요" }).waitFor();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), text);
+      await toasts.waitFor({ state: "detached" });
+    };
+    await copied(() => { window.__shareMode = "denied"; });
+    await copied(() => { delete Navigator.prototype.share; });
+
+    // 복사도 안 되면 '보낼 글' 시트를 열어 길게 눌러 복사하게 한다
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = () => Promise.reject(new DOMException("막힘", "NotAllowedError"));
+    });
+    await send.click();
+    await sheet.waitFor();
+    assert.equal(await sheet.locator(".sheet-title").innerText(), "보낼 글");
+    assert.equal(await sheet.locator("#share-text").inputValue(), text);
+    assert.equal(await sheet.locator("#share-text").getAttribute("readonly"), "");
+    await sheet.getByText("길게 눌러 복사하세요").waitFor();
+    assert.equal(await toasts.count(), 0);
+    await assertInputFont(page, "#share-text");
+    await sheet.getByRole("button", { name: "닫기", exact: true }).click();
+    await sheet.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "연결 끊기", exact: true }).click(); // 진짜 저장소에 시험용 방을 남기지 않는다
+    await page.locator(".sync-view .receive-steps").waitFor();
+    await page.waitForTimeout(500);
   } finally {
     store.close();
   }
@@ -2972,19 +2788,6 @@ async function syncWhileBusy(page, context, tag) {
     await goto(page, "#/");
     await syncLine(page, "다른 폰과 연결됐어요").waitFor({ timeout: SOON });
 
-    // [받기]로 같이 보는 여행을 바꿀 때: 다른 폰도 바뀐다고 알린다
-    await goto(page, "#/");
-    const link = await page.evaluate(async () => {
-      const { encodeTrip, transferLink } = await import("./js/transfer.js");
-      const trip = JSON.parse(localStorage.getItem("travel-app:v2")).trips.find((t) => t.id === "t-gang");
-      return transferLink(location.href.split("#")[0], await encodeTrip({ ...trip, name: "강릉 받은 여행" }));
-    });
-    const got = await pasteLink(page, link);
-    assert.equal(await got.sheet.locator(".receive-note").innerText(),
-      "이 폰의 '강릉 봄 여행'을 받은 내용으로 바꿔요. 이 폰에서 고친 내용은 사라져요. 같이 보는 여행이라 다른 폰에서도 바뀌어요.");
-    await got.sheet.getByRole("button", { name: "바꾸기", exact: true }).click();
-    await b.page.locator("h1", { hasText: "강릉 받은 여행" }).waitFor({ timeout: SOON });
-
     // 백업 가져오기: 같이 보는 여행은 그대로 두고 나머지만 바뀐다
     await goto(page, "#/backup");
     await page.getByText("같이 보는 여행은 그대로 둬요").waitFor();
@@ -2994,9 +2797,9 @@ async function syncWhileBusy(page, context, tag) {
     await page.waitForURL(/#\/$/);
     assert.equal(asked.at(-1), "같이 보는 여행은 그대로 두고, 나머지는 모두 백업 내용으로 바뀌어요. 계속할까요?");
     await tripCard(page, "백업한 여행").waitFor();
-    assert.deepEqual(await tripNames(page), ["강릉 받은 여행", "백업한 여행"]);
+    assert.deepEqual(await tripNames(page), ["강릉 봄 여행", "백업한 여행"]);
     await page.waitForTimeout(800);
-    assert.equal(await b.page.locator("h1").innerText(), "강릉 받은 여행");
+    assert.equal(await b.page.locator("h1").innerText(), "강릉 봄 여행");
 
     // 보고 있던 여행 설정을 상대가 끈 뒤 저장: 고친 여행은 이 폰에만 있는 여행으로 남는다
     await goto(b.page, "#/trip/t-gang/edit");
@@ -3059,10 +2862,6 @@ async function syncTurnedOff(page, context) {
   await page.locator(".list-view").waitFor();
   await goto(page, `#/j/1.${newSecret()}`);
   await page.locator(".receive-view .form-error", { hasText: "지금은 '같이 보기'를 쓸 수 없어요." }).waitFor();
-  await goto(page, "#/");
-  const { sheet, error } = await pasteLink(page, joinLinkOf(newSecret()));
-  await error.filter({ hasText: "지금은 '같이 보기'를 쓸 수 없어요." }).waitFor();
-  await sheet.getByRole("button", { name: "취소", exact: true }).click();
 
   // 이때 지운 여행은 다시 켠 버전에서 되살아나지 않게 적어 둔다. 연결은 그대로 둔다
   await page.goto(`${BASE}#/trip/t-gang/edit`);
@@ -3085,8 +2884,6 @@ const SCENARIOS = [
   ["시간 바퀴", timeWheel],
   ["여행 기간", tripPeriod],
   ["해외 여행 일정", overseasTimeline, { fakeMaps: true }],
-  ["카톡 보내기", shareDayFlow, { fakeMaps: true }],
-  ["앱으로 보내기", appTransfer, { fakeMaps: true }],
   ["다른 날로 옮기기", moveToDay, { fakeMaps: true }],
   ["꾹 눌러 옮기기", longPressDrag, { fakeMaps: true }],
   ["체크리스트", checklist, { fakeMaps: true }],
@@ -3098,6 +2895,7 @@ const SCENARIOS = [
   ["저장이 막힌 브라우저", blockedStorage],
   ["저장 실패 알림", saveFailureBanner],
   ["같이 보기", shareTrips, { fakeMaps: true, network: true }],
+  ["같이 보기: 링크 보내기", sendLink, { fakeMaps: true, network: true }],
   ["같이 보기: 연결이 안 될 때", joinProblems, { fakeMaps: true, network: true }],
   ["같이 보기: 하던 일", syncWhileBusy, { fakeMaps: true, network: true }],
   ["같이 보기: 끈 버전", syncTurnedOff, { fakeMaps: true }],

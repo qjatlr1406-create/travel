@@ -40,6 +40,7 @@ export const syncLine = (now) => h("a", { class: "sync-line", href: "#/sync" }, 
 /** 화면을 다시 그리지 않고 형편만 바꿔 적는다 */
 export function showStatusIn(root, now) {
   for (const el of root.querySelectorAll(".sync-text")) el.textContent = statusText(now);
+  for (const el of root.querySelectorAll(".sync-paste")) el.hidden = !alone(now);
 }
 
 /** 큰 카드 띠의 오른쪽 위 알약 */
@@ -47,18 +48,22 @@ export const sharedBadge = () => h("span", { class: "hero-badge hero-shared" }, 
 
 // ---- 연결 화면 ----
 const sendButton = (onSend, kind) => h("button", { class: `btn ${kind}`, type: "button", onClick: onSend }, "연결 링크 보내기");
+const pasteButton = (onPaste) => h("button", { class: "btn btn-secondary", type: "button", onClick: onPaste }, "받은 링크 넣기");
+/** 방에 이 폰뿐인 것을 알고 있다: 둘 다 링크를 만들어 버렸으면 아직 상대의 링크로 옮겨 갈 수 있다 */
+const alone = ({ kind, others }) => kind === "ok" && !others;
 
-export const introParts = (onSend) => [
+export const introParts = ({ onSend, onPaste }) => [
   h("p", { class: "sync-lead" }, "고른 여행을 두 폰에서 같이 보고 같이 고칠 수 있어요."),
   h("ol", { class: "receive-steps" },
-    h("li", {}, "아래 [연결 링크 보내기]로 상대에게 링크를 보내요."),
-    h("li", {}, "상대가 루트온 [받기]에 링크를 붙여 넣으면 연결돼요."),
+    h("li", {}, "한 폰에서 [연결 링크 보내기]로 상대에게 링크를 보내요."),
+    h("li", {}, "상대는 이 화면에서 [받은 링크 넣기]를 눌러 연결해요."),
     h("li", {}, "여행 설정에서 [같이 보기]를 켠 여행만 상대 폰에도 보여요.")),
   sendButton(onSend, "btn-primary"),
+  pasteButton(onPaste),
   h("p", { class: "hint" }, "링크가 있으면 누구나 같이 보는 여행을 보고 고칠 수 있어요. 같이 볼 사람에게만 보내세요."),
 ];
 
-export const connectedParts = ({ now, trips, onSend, onLeave }) => [
+export const connectedParts = ({ now, trips, onSend, onPaste, onLeave }) => [
   h("p", { class: "sync-state" }, status(now)),
   h("h2", { class: "receive-title" }, "같이 보는 여행"),
   trips.length > 0
@@ -67,7 +72,8 @@ export const connectedParts = ({ now, trips, onSend, onLeave }) => [
     : h("p", { class: "sync-none" }, "아직 없어요. 여행을 열고 오른쪽 위 [설정]에서 [같이 보기]를 고르면 상대 폰에도 보여요."),
   sendButton(onSend, "btn-secondary"),
   h("p", { class: "hint" },
-    "상대가 루트온 [받기]에 이 링크를 붙여 넣으면 연결돼요. 폰을 바꿨거나 더 연결할 때도 이 링크를 보내면 돼요. 같이 볼 사람에게만 보내세요."),
+    "상대가 이 링크를 누르고 안내를 따라 하면 연결돼요. 폰을 바꿨거나 더 연결할 때도 이 링크를 보내면 돼요. 같이 볼 사람에게만 보내세요."),
+  h("div", { class: "sync-paste", hidden: !alone(now) }, pasteButton(onPaste)),
   h("button", { class: "btn btn-danger", type: "button", onClick: onLeave }, "연결 끊기"),
 ];
 
