@@ -89,13 +89,16 @@ function mergeOrder(base, mine, theirs, keep) {
 
 const idsOf = (list) => (list ?? []).map((x) => x.id);
 const byId = (list) => new Map((list ?? []).map((x) => [x.id, x]));
-/** 일정마다 어느 날에 있는지: 번호 → { date, item } */
-const placed = (trip) => new Map(Object.entries(trip.days).flatMap(([date, day]) => day.items.map((item) => [item.id, { date, item }])));
+/** 일정마다 어느 날에 있는지: 번호 → { date, item, trip } */
+const placed = (trip) => new Map(Object.entries(trip.days).flatMap(([date, day]) => day.items.map((item) => [item.id, { date, item, trip }])));
+/** 기간 밖이면 가장 가까운 날 */
+const clamp = (date, { start, end }) => (date < start ? start : date > end ? end : date);
 
 function mergeDays(base, mine, theirs, start, end) {
-  const nearest = (date) => (date < start ? start : date > end ? end : date);
+  const nearest = (date) => clamp(date, { start, end });
   const items = mergeById(placed(base), placed(mine), placed(theirs),
-    (a, b) => a.date === b.date && sameItem(a.item, b.item),
+    // 기간이 줄어서 저절로 밀려난 것은 옮긴 것으로 치지 않는다
+    (b, x) => x.date === clamp(b.date, x.trip) && sameItem(b.item, x.item),
     (b, m, t) => ({ date: pick(b?.date, m.date, t.date), item: mergeItem(b?.item, m.item, t.item) }));
 
   const days = {};

@@ -1,7 +1,8 @@
 // 여행을 암호로 잠그고 열기, 두 폰을 잇는 연결 링크
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newSecret, newPhone, newRev, openRoom, joinLink, joinMessage, findJoin } from "../js/sync/seal.js";
+import { newSecret, newPhone, newTag, openRoom, joinLink, joinMessage, findJoin } from "../js/sync/seal.js";
+import { makeRev } from "../js/sync/state.js";
 import { emptyState, createTrip, addItem, addCheck, getTrip } from "../js/store.js";
 import { transferLink, encodeTrip } from "../js/transfer.js";
 
@@ -19,26 +20,35 @@ test("a sealed trip opens again with the same secret", async () => {
   const trip = sampleTrip();
   const mine = await openRoom(secret), theirs = await openRoom(secret);
   assert.equal(mine.room, theirs.room);
-  assert.deepEqual(await theirs.open(trip.id, await mine.seal(trip.id, trip)), trip);
+  const content = { trip, from: { phoneA: "phoneA.1", phoneB: "phoneB.7" } };
+  assert.deepEqual(await theirs.open(trip.id, await mine.seal(trip.id, content)), content);
+});
+
+test("the mark of an ended trip is sealed like a trip", async () => {
+  const { seal, open } = await openRoom(newSecret());
+  const mark = { gone: true, from: { phoneA: "phoneA.1.x" } };
+  const body = await seal("t", mark);
+  assert.deepEqual(await open("t", body), mark);
+  assert.equal(await open("u", body), null, "다른 여행 자리에 옮기면 열리지 않는다");
 });
 
 test("what is stored shows neither the trip nor the secret", async () => {
   const secret = newSecret();
   const trip = sampleTrip();
   const { room, seal } = await openRoom(secret);
-  const body = await seal(trip.id, trip);
+  const body = await seal(trip.id, { trip, from: {} });
   assert.match(room, /^[0-9a-f]{32}$/);
   const secretHex = Buffer.from(secret, "base64url").toString("hex");
   assert.ok(!room.includes(secretHex) && room !== secretHex);
   const bytes = Buffer.from(body.slice(2), "base64url").toString("latin1");
   for (const word of ["오사카", "이치란", "2027-04-03", "days"]) assert.ok(!bytes.includes(Buffer.from(word).toString("latin1")), word);
-  assert.notEqual(body, await seal(trip.id, trip), "같은 내용도 잠글 때마다 다르다");
+  assert.notEqual(body, await seal(trip.id, { trip, from: {} }), "같은 내용도 잠글 때마다 다르다");
 });
 
 test("another secret, another trip number or a changed body does not open", async () => {
   const trip = sampleTrip();
   const { seal, open } = await openRoom(newSecret());
-  const body = await seal(trip.id, trip);
+  const body = await seal(trip.id, { trip, from: {} });
   const other = await openRoom(newSecret());
   assert.equal(await other.open(trip.id, body), null);
   assert.equal(await open("other-trip", body), null);
@@ -50,10 +60,12 @@ test("another secret, another trip number or a changed body does not open", asyn
 test("a newer format, or something that is not a trip this version knows, does not open", async () => {
   const trip = sampleTrip();
   const { seal, open } = await openRoom(newSecret());
-  const body = await seal(trip.id, trip);
+  const body = await seal(trip.id, { trip, from: {} });
   assert.equal(await open(trip.id, body.replace(/^1\./, "2.")), null);
-  assert.equal(await open(trip.id, await seal(trip.id, { ...trip, region: "space" })), null);
-  assert.equal(await open(trip.id, await seal(trip.id, { ...trip, id: "someone-else" })), null);
+  for (const odd of [{ ...trip, region: "space" }, { ...trip, id: "someone-else" }, null]) {
+    assert.equal(await open(trip.id, await seal(trip.id, { trip: odd, from: {} })), null);
+  }
+  assert.equal(await open(trip.id, await seal(trip.id, null)), null);
 });
 
 test("secrets and numbers are random and fit where they are used", () => {
@@ -61,9 +73,9 @@ test("secrets and numbers are random and fit where they are used", () => {
   assert.notEqual(newSecret(), newSecret());
   const phone = newPhone();
   assert.match(phone, /^[A-Za-z0-9_-]{16}$/);
-  const rev = newRev(phone);
-  assert.ok(rev.startsWith(`${phone}.`) && rev.length <= 40, rev);
-  assert.notEqual(rev, newRev(phone));
+  const rev = makeRev(phone, 99_999, newTag());
+  assert.ok(rev.startsWith(`${phone}.99999.`) && rev.length <= 40, rev); // 40자: 저장소 규칙
+  assert.notEqual(newTag(), newTag());
 });
 
 test("the connection message carries the secret in a link", () => {

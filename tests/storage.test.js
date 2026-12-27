@@ -76,7 +76,7 @@ test("load upgrades data saved by the first version", () => {
 /** 연결하고 여행 하나를 같이 보기로 켜서 올리는 중인 상태 */
 function connected() {
   const { state, trip } = createTrip(emptyState(), { name: "강릉", start: "2027-02-14", end: "2027-02-15", region: "domestic" });
-  return { state: sending(share(connect(state, "abcdefghijklmnopqrstuv", "me"), trip.id), trip.id, "me.1").state, id: trip.id };
+  return { state: sending(share(connect(state, "abcdefghijklmnopqrstuv", "me"), trip.id), trip.id, "x").state, id: trip.id };
 }
 
 test("the connection and what was last synced are saved together with the trips", () => {
@@ -97,10 +97,16 @@ test("a damaged connection is dropped but the trips stay", () => {
 
 test("a damaged record of one trip does not break the others", () => {
   const { state, id } = connected();
-  const trips = { ...state.sync.trips, x: { rev: 3, base: { id: "x" }, sent: { rev: "me.2" } }, y: { hidden: true, junk: 1 }, z: "?", w: { rev: "r", base: null, end: true } };
+  const trips = {
+    ...state.sync.trips, x: { rev: 3, base: { id: "x" }, sent: [{ rev: "me.2.b" }, "?"], from: { you: 3, me: "me.2.b" } }, y: { hidden: true, junk: 1 }, z: "?",
+    w: { rev: "you.1.a", base: null, end: true }, v: { off: true, from: { you: "you.1.a" }, junk: 1 }, u: { off: true },
+  };
   const got = load(fakeStorage({ [STORAGE_KEY]: JSON.stringify({ ...state, sync: { ...state.sync, trips } }) })).state;
   assert.equal(isShared(got, id), true);
-  assert.deepEqual(got.sync.trips, { [id]: state.sync.trips[id], x: { rev: null, base: null }, y: { hidden: true }, w: { rev: "r", base: null, end: true } });
+  assert.deepEqual(got.sync.trips, {
+    [id]: state.sync.trips[id], x: { rev: null, base: null, from: { me: "me.2.b" } }, y: { hidden: true },
+    w: { rev: "you.1.a", base: null, from: {}, end: true }, v: { off: true, from: { you: "you.1.a" } }, u: { off: true, from: {} },
+  });
 });
 
 test("reload gives what another window of the same phone saved, and null when nothing changed", () => {

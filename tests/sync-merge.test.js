@@ -186,6 +186,19 @@ test("what I wrote on a day the other side cut off moves to the nearest day", ()
   }
 });
 
+test("an item that a shorter period pushed to another day still goes away when the other side deleted it", () => {
+  // 기간을 줄이면 밖에 있던 일정이 마지막 날로 밀린다. 사람이 고친 것이 아니므로 지운 쪽을 따른다
+  const base = trip({ [D2]: [item("a")], [D3]: [item("b"), item("c")] });
+  const deleted = edit(base, drop(D3, "b"));
+  const pushed = { ...base, end: D2, days: { [D1]: base.days[D1], [D2]: { notice: "", items: [item("a"), item("b"), item("c", { memo: "고침" })] } } };
+  for (const got of [mergeTrip(base, deleted, pushed), mergeTrip(base, pushed, deleted)]) assert.deepEqual(ids(got, D2), ["a", "c"]);
+  // 밀려난 자리에서 사람이 고쳤거나 다른 날로 옮겼으면 남긴다
+  const kept = edit(pushed, set(D2, "b", { memo: "여기서 고침" }));
+  assert.deepEqual(ids(mergeTrip(base, deleted, kept), D2), ["a", "b", "c"]);
+  const moved = edit(pushed, (s) => moveItemToDay(s, "t", D2, "b", D1));
+  assert.deepEqual(ids(mergeTrip(base, deleted, moved), D1), ["b"]);
+});
+
 test("notices of different days both survive, and mine wins on the same day", () => {
   const base = trip();
   const mine = edit(base, (s) => setNotice(s, "t", D1, "내 안내"), (s) => setNotice(s, "t", D2, "둘 다 고침(나)"));

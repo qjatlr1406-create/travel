@@ -7,8 +7,8 @@ import { normalizeTrip } from "../store.js";
 const randomText = (bytes) => toBase64url(crypto.getRandomValues(new Uint8Array(bytes)));
 export const newSecret = () => randomText(16);
 export const newPhone = () => randomText(12);
-/** 쓸 때마다 새로 붙이는 번호. 앞에 폰 번호를 둬서 어느 폰이 쓴 것인지 안다 */
-export const newRev = (phone) => `${phone}.${randomText(12)}`;
+/** 올릴 때마다 번호 끝에 붙이는 아무 글자(state.js의 makeRev) */
+export const newTag = () => randomText(8);
 
 // 잠근 글의 형식 번호. 여행의 모양을 옛 버전이 읽으면 안 되게 바꿀 때 올린다(옛 버전은 모르는 형식을 덮어쓰지 않는다)
 const FORMAT = "1.";
@@ -26,23 +26,27 @@ export async function openRoom(secret) {
   return {
     room: Array.from(roomBytes, (b) => b.toString(16).padStart(2, "0")).join(""),
 
-    async seal(tripId, trip) {
+    /** content: { trip, from } 또는 없앰 표시 { gone: true, from }. from은 state.js를 본다 */
+    async seal(tripId, content) {
       const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
-      const locked = new Uint8Array(await crypto.subtle.encrypt(lock(iv, tripId), key, utf8(JSON.stringify(trip))));
+      const locked = new Uint8Array(await crypto.subtle.encrypt(lock(iv, tripId), key, utf8(JSON.stringify(content))));
       const all = new Uint8Array(IV_BYTES + locked.length);
       all.set(iv);
       all.set(locked, IV_BYTES);
       return FORMAT + toBase64url(all);
     },
 
-    /** 여행을 꺼낸다. 모르는 형식이거나, 열쇠가 다르거나, 이 버전이 아는 여행 모양이 아니면 null */
+    /** 잠근 것을 꺼낸다. 모르는 형식이거나, 열쇠가 다르거나, 이 버전이 아는 여행 모양이 아니면 null */
     async open(tripId, body) {
       try {
         if (!body.startsWith(FORMAT)) return null;
         const all = fromBase64url(body.slice(FORMAT.length));
         const json = await crypto.subtle.decrypt(lock(all.slice(0, IV_BYTES), tripId), key, all.slice(IV_BYTES));
-        const trip = normalizeTrip(JSON.parse(new TextDecoder().decode(json)));
-        return trip?.id === tripId ? trip : null;
+        const content = JSON.parse(new TextDecoder().decode(json));
+        const from = { ...content.from };
+        if (content.gone === true) return { gone: true, from };
+        const trip = normalizeTrip(content.trip);
+        return trip?.id === tripId ? { trip, from } : null;
       } catch {
         return null;
       }
