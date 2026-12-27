@@ -17,7 +17,8 @@ const EDIT_DELAY = 300; // 고친 뒤 올리기까지. 연달아 고친 것은 �
 // 이만큼 소식이 없으면 끊긴 것으로 보고 다시 연결한다
 const SILENCE = 60_000; // 저장소는 할 말이 없어도 30초마다 신호를 보낸다
 const NEWS_WAIT = 10_000; // 저장소가 바뀐 것을 대답으로 먼저 알았을 때: 그 소식이 곧 와야 한다
-const TIMEOUT = 15_000; // 요청 하나, 또는 연결한 뒤 첫 소식을 기다리는 시간
+const TIMEOUT = 15_000; // 요청 하나, 또는 연결한 뒤 첫 소식(방에 있는 것 전부)을 기다리는 시간
+const PATIENCE = 120_000; // 첫 소식은 못 받을 때마다 두 배씩, 여기까지 기다려 준다. 로밍처럼 느린 인터넷에서는 다 받는 데 오래 걸린다
 const RETRY_FIRST = 1000; // 실패하면 이만큼 뒤에, 그다음부터는 두 배씩 늘려 다시 연결한다
 const RETRY_MAX = 60_000;
 const KEEPALIVE_MAX = 60_000; // 앱을 나간 뒤에도 브라우저가 끝까지 보내 주는 크기(한도 64KB)
@@ -100,7 +101,7 @@ export function createClient({ url, keys, phone, getState, apply, onNews, onStat
     on("keep-alive", heard);
     on("patch", listen); // 우리 앱은 쓰지 않는 소식: 처음부터 다시 듣는다
     for (const type of ["error", "cancel", "auth_revoked"]) on(type, lost);
-    expect(TIMEOUT);
+    expect(Math.min(PATIENCE, TIMEOUT * 2 ** failures));
     report();
   }
 

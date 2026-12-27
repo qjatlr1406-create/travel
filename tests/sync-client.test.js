@@ -273,6 +273,22 @@ test("one phone switching off while the other switches on, for two trips at once
   for (const phone of phones) assert.equal(status(phone), "ok");
 });
 
+test("on a very slow connection (roaming) the first news is given more time with each try", async () => {
+  const { world, a, b } = await pair();
+  b.kill();
+  a.edit(set({ memo: "로밍" }));
+  b.net.delay = (what) => (what === "소식" ? 40_000 : 50); // 방에 있는 것을 다 받는 데 40초
+  b.open();
+  await world.run(120_000);
+  assert.deepEqual([read(b).memo, status(b)], ["로밍", "ok"]);
+  // 아예 응답이 없는 연결은 그래도 끊고 다시 한다
+  b.net.delay = (what) => (what === "소식" ? 10 ** 9 : 50);
+  const before = b.opens;
+  b.client.wake({ again: true });
+  await world.run(600_000);
+  assert.ok(b.opens - before >= 5, `${b.opens - before}번`);
+});
+
 test("deleting on both phones", async () => {
   const { world, a, b } = await pair();
   a.edit((s) => endTrip(s, "t"));

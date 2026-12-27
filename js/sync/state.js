@@ -108,10 +108,12 @@ export function unshare(state, id) {
 /** 연결된 폰 모두에서 지운다 */
 export const endTrip = (state, id) => unshare(deleteTrip(state, id), id);
 
-/** 이 폰에서만 지운다 */
+/** 이 폰에서만 지운다. 끄는 중이던 여행이면 하던 대로 다른 폰에서도 없앤다 */
 export function hideTrip(state, id) {
-  const uploaded = ending(entryOf(state, id));
-  return state.sync ? withEntry(deleteTrip(state, id), id, uploaded && { hidden: true }) : deleteTrip(state, id);
+  const entry = entryOf(state, id);
+  const rest = deleteTrip(state, id);
+  if (!state.sync || entry?.end) return rest;
+  return withEntry(rest, id, ending(entry) || entry?.hidden ? { hidden: true } : null);
 }
 
 /** 대답을 못 받은 올리기가 사실은 됐는지 본다: 저장소의 내용에 든 내 마지막 번호가 그것이면, 상대가 그 위에 여러 번 고쳤어도 된 것이다 */

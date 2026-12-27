@@ -79,6 +79,18 @@ test("switching off keeps the trip here, deleting removes it here", () => {
   assert.deepEqual([getTrip(hidden, "t"), entryOf(hidden), hidden.lastTripId], [undefined, { hidden: true }, null]);
 });
 
+test("deleting a trip that was just switched off still removes it from the other phone", () => {
+  const gone = hideTrip(unshare(synced(), "t"), "t"); // 끈 것이 아직 저장소에 안 갔다
+  assert.deepEqual([getTrip(gone, "t"), run(gone, first()).push], [undefined, { prev: "you.1.a", gone: true, from: { you: "you.1.a" } }]);
+});
+
+test("a trip deleted only here does not come back by itself after it was taken back by link and deleted again", () => {
+  const back = { ...hideTrip(synced(), "t"), trips: [trip("t")] };
+  const again = hideTrip(back, "t");
+  assert.deepEqual([getTrip(again, "t"), entryOf(again)], [undefined, { hidden: true }]);
+  idle(again, first());
+});
+
 // ---- 처음 올리기와 처음 받기 ----
 test("a trip just switched on is uploaded", () => {
   const state = share(phone([trip("t")]), "t");

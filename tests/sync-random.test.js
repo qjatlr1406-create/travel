@@ -254,9 +254,10 @@ test("random switching, deleting and hiding settles everywhere, and switching al
         const id = roll.of(shared);
         if (what < 0.35 && local.length) phone.edit((s) => share(s, roll.of(local)));
         else if (what < 0.5 && id) phone.edit((s) => unshare(s, id));
-        else if (what < 0.56 && id && !gentle) {
-          for (const { item: gone } of itemsOf(store.getTrip(phone.state, id))) removed.add(gone.id);
-          phone.edit((s) => (roll.chance(0.5) ? endTrip(s, id) : hideTrip(s, id)));
+        else if (what < 0.56 && !gentle && phone.state.trips.length) {
+          const target = roll.of(phone.state.trips); // 같이 보지 않거나 끄는 중인 여행도
+          for (const { item: gone } of itemsOf(target)) removed.add(gone.id);
+          phone.edit((s) => (isShared(s, target.id) && roll.chance(0.5) ? endTrip : hideTrip)(s, target.id));
         } else if (id) {
           const date = roll.of(DAYS);
           phone.edit((s) => {
