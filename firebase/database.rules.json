@@ -1,0 +1,28 @@
+{
+  "rules": {
+    "rooms": {
+      "$room": {
+        ".read": "$room.matches(/^[0-9a-f]{32}$/)",
+        ".write": "$room.matches(/^[0-9a-f]{32}$/) && !newData.exists()",
+        "phones": {
+          "$phone": {
+            ".write": "$room.matches(/^[0-9a-f]{32}$/)",
+            ".validate": "newData.val() === true && $phone.length <= 40"
+          }
+        },
+        "trips": {
+          "$trip": {
+            ".write": "$room.matches(/^[0-9a-f]{32}$/) && newData.exists() && newData.child('prev').val() === data.child('rev').val()",
+            ".validate": "newData.hasChild('rev') && newData.hasChild('body') !== newData.hasChild('gone') && $trip.length <= 64",
+            "rev": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "prev": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "body": { ".validate": "newData.isString() && newData.val().length <= 300000" },
+            "gone": { ".validate": "newData.val() === true" },
+            "$other": { ".validate": false }
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}
