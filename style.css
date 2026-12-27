@@ -437,8 +437,8 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .day-pill.drop-target .day-pill-date { color: var(--muted); }
 .toast {
   position: fixed; z-index: 60; left: 50%; bottom: calc(100px + env(safe-area-inset-bottom)); transform: translateX(-50%);
-  max-width: calc(100% - 32px); padding: 12px 18px; border-radius: 999px; background: rgba(43, 42, 40, .94); color: #fff;
-  font-size: 15px; font-weight: 700; box-shadow: 0 6px 20px rgba(43, 42, 40, .25);
+  width: max-content; max-width: calc(100% - 32px); padding: 12px 18px; border-radius: 24px; background: rgba(43, 42, 40, .94); color: #fff;
+  font-size: 15px; font-weight: 700; text-align: center; word-break: keep-all; overflow-wrap: anywhere; box-shadow: 0 6px 20px rgba(43, 42, 40, .25);
 }
 .toast:empty { display: none; }
 /* 지도 핀을 누르거나 다른 날로 옮긴 일정: 잠깐 모래색 카드에 어두운 테두리선 */

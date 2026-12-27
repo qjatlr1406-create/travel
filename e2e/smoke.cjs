@@ -2523,7 +2523,9 @@ async function shareTrips(page, context, tag) {
     assert.equal(await field.locator(".hint").innerText(), "같이 보기를 켜면 연결한 폰에도 이 여행이 보이고, 누가 고치든 똑같이 바뀌어요.");
     await assertTapTargets(page, ".share-field .seg span");
     await setSharing(page, "t-gang", "같이 보기");
-    await b.page.locator(".toast", { hasText: "'강릉 주말' 여행을 같이 보게 됐어요" }).waitFor({ timeout: SOON });
+    const notice = b.page.locator(".toast", { hasText: "'강릉 주말' 여행을 같이 보게 됐어요" });
+    await notice.waitFor({ timeout: SOON });
+    assert.ok((await notice.boundingBox()).height < 56, "한 줄에 들어갈 알림이 두 줄로 접혔다");
     await goto(page, "#/");
     for (const p of [page, b.page]) {
       assert.equal(await tripCard(p, "강릉 주말").locator(".hero-shared").innerText(), "같이 보기");
