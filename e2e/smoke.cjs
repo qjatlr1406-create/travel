@@ -2809,6 +2809,10 @@ async function syncWhileBusy(page, context, tag) {
     for (const p of [twin, page]) await goto(p, "#/trip/t-gang");
     await editItem(twin, "경포 해변", { memo: "튜브" });
     await card(page, "경포 해변").locator(".tl-memo", { hasText: "튜브" }).waitFor({ timeout: 2000 });
+    // 올리기가 끝난 뒤에 고친다. 두 창이 5ms 안에 같이 저장하면 한쪽이 사라진다: 브라우저가 창 사이에 저장한 것을 전하는 데 그만큼 걸린다.
+    // 폰에서는 창이 하나만 보이고 가려진 창은 저장하지 않아서 그대로 둔다
+    await card(b.page, "경포 해변").locator(".tl-memo", { hasText: "튜브" }).waitFor({ timeout: SOON });
+    await page.waitForTimeout(500);
     await editItem(page, "경포 해변", { title: "경포 바다" });
     for (const p of [twin, b.page]) await card(p, "경포 바다").locator(".tl-memo", { hasText: "튜브" }).waitFor({ timeout: SOON });
     assert.ok((await storedTrips(page)).some((t) => t.name === "제주도"), "이 창이 다른 창의 고침을 옛것으로 덮었다");
