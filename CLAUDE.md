@@ -2,7 +2,7 @@
 
 ## 이 앱
 - **여행**: 날짜별 여행 일정을 폰에서 보는 앱. 주소는 `https://qjatlr1406-create.github.io/travel/`. 홈 화면에 보이는 이름은 '루트온'이지만, 앱 이름(저장소·주소 폴더)은 `travel` 그대로다.
-- **저장 키 앞머리** `travel-app:`(`travel-app:v2`, `travel-app:corrupt`). 예전부터 써 온 것이라 바꾸지 않는다. 바꾸면 폰에 저장된 일정을 옮겨야 한다. `travel-app:v1`은 v7까지 쓰던 칸이다. `v2`가 비었을 때만 읽고, 쓰지 않는다.
+- **저장 키 앞머리** `travel-app:`(`travel-app:v2` 여행과 연결, `travel-app:weather` 받아 둔 날씨, `travel-app:corrupt`). 예전부터 써 온 것이라 바꾸지 않는다. 바꾸면 폰에 저장된 일정을 옮겨야 한다. `travel-app:v1`은 v7까지 쓰던 칸이다. `v2`가 비었을 때만 읽고, 쓰지 않는다.
 - **캐시 이름** `travel-v<n>`.
 - 여행 앱에는 기록 전체 지우기 기능이 없다. 그래서 R7의 '기록 지우기' 단계는 코드 검사(`tests/rules.test.js`의 R3·R4)가 맡는다.
 
@@ -37,7 +37,7 @@
 | 가타카나 | `/katakana/` | `katakana:` | `katakana-v<n>` |
 
 ## 고쳐 올릴 때
-- `sw.js`의 `CACHE_VERSION`을 올린다(`v8` → `v9` …). 새 파일은 `FILES`에 넣는다.
+- `sw.js`의 `CACHE_VERSION`을 올린다(`v9` → `v10` …). 새 파일은 `FILES`에 넣는다.
 - 폰의 저장소(localStorage)는 `js/storage.js`에서만 쓴다.
 - 검사 네 개를 돌린다.
   ```bash
@@ -60,6 +60,14 @@
   - 옛 버전이 읽으면 안 되게 모양을 바꾸면 `seal.js`의 `FORMAT`을 올린다. 옛 버전은 모르는 형식을 덮어쓰지 않고 새 버전을 받으라고 알린다.
 - 합치기나 맞추기 규칙을 고치면 `tests/sync-random.test.js`의 씨앗을 더 많이 돌려 본다. 실패한 씨앗 하나만 다시: `SEED=17 TZ=Asia/Seoul node --test tests/sync-random.test.js`
 - 연결 링크(`#/j/…`)는 비밀이다. 문서, 커밋, 시험에 진짜 링크를 적지 않는다.
+
+## 가고 싶은 곳, 국내 여행, 날씨(v9)
+설계는 `docs/superpowers/specs/2026-12-27-v9-wishes-weather-design.md`.
+- 날짜를 아직 안 정한 곳은 `trip.wishes`에 있다. 일정을 다루는 함수(`addItem`, `moveItemToDay` …)에는 날짜 자리에 `WISH`(`js/items.js`)를 넘긴다. 여행의 모든 일정이 필요하면 `trip.days`를 직접 돌지 말고 `allItems(trip)`을 쓴다. 안 그러면 가고 싶은 곳이 빠진다.
+- 국내 여행은 없앴다. 그래도 `trip.region`은 늘 `"overseas"`로 읽고 쓴다. 칸을 빼면 v8 폰이 여행을 열지 못한다.
+- 날씨(Open-Meteo)는 `js/weather.js`에서만 부른다. 문제가 생기면 `js/config.js`의 `WEATHER_URL`을 비워 새 버전을 올린다. 날씨만 사라진다.
+  - 예보를 보이는 화면에는 Open-Meteo.com 링크를 꼭 둔다(약관, CC BY 4.0).
+  - 화면 시험은 흉내 낸 답(`e2e/smoke.cjs`의 `fakeWeather`)을 쓴다. 시험에서 진짜 주소를 부르지 않는다. 브라우저 창(context)을 새로 만드는 시험은 `fakeWeather`부터 건다.
 
 ## 올리기
 - 이 세션의 작업 브랜치에 먼저 올린다.
