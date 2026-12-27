@@ -52,4 +52,4 @@
 ## T6. 마무리
 - [x] `sw.js` v9와 `FILES`, `README.md`, `CLAUDE.md`(저장 칸, `WISH`, `WEATHER_URL`, 같이 보기 규칙).
 - [x] 검사 네 개, WebKit, v8 폰과 v9 폰 함께, 규칙을 일부러 망가뜨려 시험이 잡는지, 좁은 화면.
-- [ ] 화면 사진을 보내고 허락을 받는다 → `main`에 fast-forward → Pages 확인.
+- [x] 화면 사진을 보내고 허락을 받는다 → `main`에 fast-forward → Pages 확인.
