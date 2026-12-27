@@ -111,7 +111,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .hero-body { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 16px 18px 18px; }
 .hero-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .hero-body .trip-name { font-size: 22px; line-height: 28px; font-weight: 800; letter-spacing: -0.01em; }
-.trip-period, .trip-dest { font-size: 14px; line-height: 20px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.trip-period, .trip-dest { font-size: 14px; line-height: 20px; color: var(--muted); min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
 .trip-dest { display: flex; align-items: center; gap: 4px; }
 .trip-dest svg { flex: none; }
 .hero-when { flex: none; text-align: right; }
@@ -150,6 +150,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   font: inherit; font-size: 17px; font-weight: 800; cursor: pointer; width: 100%;
 }
 .btn-primary { background: var(--primary); color: #fff; }
+.btn-primary:disabled { background: var(--soft); color: var(--muted); cursor: default; opacity: 1; } /* 아직 누를 수 없다: 모래색 바탕에 흐린 글자(5.2:1) */
 .btn-secondary { background: var(--soft); color: var(--text); }
 .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .btn-danger { background: none; color: var(--danger); margin-top: 24px; }
@@ -332,7 +333,8 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .delete-choices .hint { text-align: center; margin-bottom: 6px; }
 .btn-secondary.danger { color: var(--danger); }
 .day-heading { font-size: 18px; font-weight: 800; line-height: 24px; margin: 12px 0 8px; }
-.day-heading-date { font-size: 14px; line-height: 1; font-weight: 600; color: var(--muted); } /* 줄 높이를 늘리지 않게 */
+/* 줄 높이를 늘리지 않게. 앞을 띄우지 않으면 'Day 1 1월'이 'Day 11월'로 읽힌다 */
+.day-heading-date { margin-left: 4px; font-size: 14px; line-height: 1; font-weight: 600; color: var(--muted); }
 
 .notice {
   display: flex; align-items: flex-start; gap: 10px; margin: 4px 0 14px;
@@ -561,13 +563,14 @@ button.map-btn { margin-right: 4px; border: 0; background: none; font: inherit; 
   margin: auto auto 0; width: 100%; max-width: 560px; max-height: 92vh; max-height: 92dvh; overflow: auto;
   overscroll-behavior: contain; border: 0; border-radius: 26px 26px 0 0; padding: 0;
   background: var(--sheet); color: var(--text);
+  opacity: .999; /* 눈에는 보이지 않는다. 1이면 크롬이 긴 판의 둥근 모서리 바깥을 빼먹고 그려서, 어두워지지 않은 뒤 화면이 비친다 */
 }
 .input-sheet::backdrop { background: rgba(36, 28, 20, .5); }
 .sheet-form { position: relative; gap: 0; margin: 0; }
 .sheet-grip-bar { display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--grip); margin: 10px auto 4px; }
 .sheet-title {
-  margin: 0; min-height: 48px; padding: 0 96px; display: flex; align-items: center; justify-content: center;
-  text-align: center; font-size: 18px; font-weight: 800; overflow-wrap: anywhere;
+  margin: 0; min-height: 48px; padding: 0 72px; display: flex; align-items: center; justify-content: center;
+  text-align: center; font-size: 18px; font-weight: 800; word-break: keep-all; overflow-wrap: anywhere;
 }
 /* 제목 오른쪽 위(손잡이 막대 아래 제목 줄 높이에 맞춘다) */
 .sheet-action-slot { position: absolute; top: 21px; right: 8px; display: flex; }
@@ -717,8 +720,6 @@ button.map-btn { margin-right: 4px; border: 0; background: none; font: inherit; 
 .cal-day.today { font-weight: 800; box-shadow: inset 0 0 0 1.5px var(--rail); }
 .cal-day.is-start, .cal-day.is-end { background: var(--primary); color: #fff; font-weight: 800; box-shadow: none; }
 .cal-day:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
-/* 아직 못 누르는 [완료]: 모래색 바탕에 흐린 글자(5.2:1) */
-.range-sheet .btn-primary:disabled, .bring-sheet .btn-primary:disabled { background: var(--soft); color: var(--muted); cursor: default; opacity: 1; }
 
 /* ---- 시간 바퀴 ---- */
 .time-sheet .sheet-body { padding-top: 14px; padding-bottom: 24px; }

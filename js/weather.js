@@ -89,7 +89,7 @@ export function createWeather({
     let days = null;
     try {
       const response = await fetch(forecastUrl(url, dest), { signal: stop.signal });
-      if (response.ok) days = readForecast(await response.json());
+      days = readForecast(await response.json()); // 너무 많이 물었다는 답(429)처럼 예보가 아니면 null
     } catch {
       // 인터넷이 없거나 답이 이상하다. 날씨는 없어도 되는 것이라 조용히 넘어간다
     }

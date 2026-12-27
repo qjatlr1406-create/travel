@@ -53,8 +53,10 @@ test("readForecast turns the answer into days with whole degrees", () => {
 });
 
 test("readForecast leaves out days without a temperature or a sky, never 0 degrees", () => {
-  const holes = readForecast(answer({ temperature_2m_max: [null, 9.5, 8], weather_code: [61, null, 3] }));
-  assert.deepEqual(holes, { "2026-12-30": DAYS["2026-12-30"] });
+  const holes = (over) => Object.keys(readForecast(answer(over)));
+  assert.deepEqual(holes({ temperature_2m_max: [null, 9.5, 8] }), ["2026-12-29", "2026-12-30"]);
+  assert.deepEqual(holes({ temperature_2m_min: [3.6, null, 1.2] }), ["2026-12-28", "2026-12-30"]);
+  assert.deepEqual(holes({ weather_code: [61, 0, null] }), ["2026-12-28", "2026-12-29"]);
   assert.deepEqual(readForecast(answer({ weather_code: [61, 0, 42] })), { "2026-12-28": DAYS["2026-12-28"], "2026-12-29": DAYS["2026-12-29"] });
   // 비 올 확률이 통째로 없어도 나머지는 보인다
   assert.equal(readForecast(answer({ precipitation_probability_max: undefined }))["2026-12-28"].rain, null);
@@ -205,10 +207,12 @@ test("nothing is fetched when there is no forecast to show", async () => {
 });
 
 test("with an empty address the weather is off", async () => {
-  const box = setup({ url: "", saved: { "33.59,130.40": { at: NOW, days: DAYS } } });
-  await box.look();
-  box.weather.again();
-  assert.deepEqual([box.calls, box.weather.of(FUKUOKA)], [[], null]);
+  const off = setup({ url: "" });
+  await off.look();
+  off.weather.again();
+  await off.look();
+  assert.deepEqual(off.calls, []);
+  assert.equal(setup({ url: "", saved: { "33.59,130.40": { at: NOW, days: DAYS } } }).weather.of(FUKUOKA), null, "받아 둔 것도 보이지 않는다");
 });
 
 test("only the eight latest places are kept", async () => {
