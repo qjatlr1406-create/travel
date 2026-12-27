@@ -2779,6 +2779,18 @@ function syncTrips(days = 2) {
 }
 
 const SOON = 5000; // 상대가 앱을 보고 있으면 이 안에 바뀐다
+/** 맞을 때까지 되풀이해서 본다(SOON까지). 진짜 저장소는 한 번 오가는 데 1초 넘게 걸리기도 한다 */
+async function soon(check) {
+  const until = Date.now() + SOON;
+  for (;;) {
+    try {
+      return await check();
+    } catch (e) {
+      if (Date.now() > until) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
 const syncLine = (page, text) => page.locator(".sync-line", { hasText: text });
 const tripCard = (page, name) => page.locator(".trip-card", { hasText: name });
 /** 주소만 바꾼다(앱을 새로 열지 않는다) */
@@ -3367,17 +3379,15 @@ async function syncWishes(page, context, tag) {
     await card(b.page, "오죽헌").getByRole("button", { name: "날짜 정하기" }).click();
     await b.page.locator("dialog[open] .date-row", { hasText: "Day 1" }).click();
     await context.setOffline(false);
-    await page.waitForFunction(([key, id]) => {
-      const trip = JSON.parse(localStorage.getItem(key)).trips.find((t) => t.id === id);
-      return Object.values(trip.days).flatMap((d) => d.items).filter((i) => i.title === "오죽헌").length === 1 && trip.wishes.length === 1;
-    }, ["travel-app:v2", "t-gang"], { timeout: SOON });
-    await b.page.waitForTimeout(1500);
     const places = async (p) => {
       const trip = (await storedTrips(p)).find((t) => t.id === "t-gang");
       return [...Object.entries(trip.days).map(([d, day]) => [d, day.items.map((i) => i.title)]), ["wish", trip.wishes.map((i) => i.title)]];
     };
-    const [mine, theirs] = [await places(page), await places(b.page)];
-    assert.deepEqual(mine, theirs, "두 폰이 다르다");
+    const mine = await soon(async () => {
+      const [a, theirs] = [await places(page), await places(b.page)];
+      assert.deepEqual(a, theirs, "두 폰이 다르다");
+      return a;
+    });
     assert.deepEqual(mine.flatMap(([, titles]) => titles).sort(), ["안목해변", "오죽헌", "점심", "초당순두부", "커피거리"]);
     assert.deepEqual(mine.at(-1), ["wish", ["안목해변"]]);
   } finally {
@@ -3488,8 +3498,10 @@ const syncWhileBusy = (page, context, tag) => withTwoPhones(page, context, tag, 
     await sheet.waitFor({ state: "detached" });
     if (memo) await page.locator(".toast", { hasText: KEPT_NEWER }).waitFor();
     else assert.equal(await page.locator(".toast", { hasText: KEPT_NEWER }).count(), 0, "지웠는데 안 지웠다고 알린다");
-    await page.waitForTimeout(800);
-    for (const p of both) assert.equal(await card(p, "횟집").count(), left, memo ? "상대가 방금 적은 메모까지 지웠다" : "다시 지웠는데 남아 있다");
+    if (memo) await page.waitForTimeout(800);
+    await soon(async () => {
+      for (const p of both) assert.equal(await card(p, "횟집").count(), left, memo ? "상대가 방금 적은 메모까지 지웠다" : "다시 지웠는데 남아 있다");
+    });
     if (memo) await card(page, "횟집").locator(".tl-memo", { hasText: memo }).waitFor();
     await page.locator(".toast").waitFor({ state: "detached" });
   }
