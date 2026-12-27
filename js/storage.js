@@ -48,7 +48,10 @@ export function save(storage, state) {
 export function reload(storage, state) {
   try {
     const raw = storage.getItem(STORAGE_KEY);
-    return raw === null || raw === JSON.stringify(state) ? null : parse(raw);
+    const mine = JSON.stringify(state);
+    if (raw === null || raw === mine) return null;
+    const theirs = parse(raw);
+    return JSON.stringify(theirs) === mine ? null : theirs;
   } catch {
     return null;
   }

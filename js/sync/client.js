@@ -53,12 +53,12 @@ async function send(env, url, { method = "GET", value, keepalive = false } = {})
   }
 }
 
-/** 그 방에 연결한 폰이 하나라도 있는지. 물어보지 못했으면 던진다 */
-export async function roomExists(url, room, fetch = browser.fetch) {
+/** 그 방에 연결한 폰들(없으면 빈 목록: 아무도 만들지 않은 방이다). 물어보지 못했으면 던진다 */
+export async function phonesIn(url, room, fetch = browser.fetch) {
   const { setTimeout, clearTimeout } = browser;
   const { refused, value } = await send({ fetch, setTimeout, clearTimeout }, `${url}/rooms/${room}/phones.json?shallow=true`);
   if (refused) throw new Unreachable("저장소가 거절했다");
-  return value !== null;
+  return Object.keys(value ?? {});
 }
 
 /**
@@ -77,12 +77,15 @@ export function createClient({ url, keys, phone, getState, apply, onNews, onStat
   let source = null;
   let awake = false, stopped = false, pumping = false, again = false;
   let work = Promise.resolve(); // 지금 맞추는 일
+  let entering = Promise.resolve(); // 연결하자마자 방에 이 폰을 적는 일(enter)
   let failures = 0;
   let editTimer = null, retryTimer = null, quietTimer = null;
   let told = "";
 
-  const ask = (method, path, value) => send(env, `${url}/rooms/${keys.room}${path}.json${method === "GET" ? "" : "?print=silent"}`,
-    { method, value, keepalive: !awake });
+  /** keepalive: 앱을 나간 뒤에도 브라우저가 끝까지 보낸다 */
+  const ask = (method, path, value, keepalive = !awake) => send(env,
+    `${url}/rooms/${keys.room}${path}.json${method === "GET" ? "" : "?print=silent"}`, { method, value, keepalive });
+  const register = (keepalive) => ask("PUT", `/phones/${phone}`, true, keepalive);
 
   // ---- 듣기 ----
   /** 방을 듣는다(듣고 있었으면 새로). 처음에 지금 내용이 통째로 오고, 그 뒤로는 바뀐 것만 온다 */
@@ -174,7 +177,7 @@ export function createClient({ url, keys, phone, getState, apply, onNews, onStat
     try {
       do {
         again = false;
-        if (!phones[phone]) await enter();
+        if (!phones[phone]) await join();
         for (const id of new Set([...Object.keys(getState().sync?.trips ?? {}), ...(remote?.keys() ?? [])])) {
           if (remote && !stopped) await settleOne(id, news);
         }
@@ -191,8 +194,8 @@ export function createClient({ url, keys, phone, getState, apply, onNews, onStat
   }
 
   /** 방에 이 폰을 적는다 */
-  async function enter() {
-    if ((await ask("PUT", `/phones/${phone}`, true)).refused) throw new Unreachable("방에 들어갈 수 없다");
+  async function join() {
+    if ((await register()).refused) throw new Unreachable("방에 들어갈 수 없다");
     phones = { ...phones, [phone]: true };
   }
 
@@ -274,6 +277,13 @@ export function createClient({ url, keys, phone, getState, apply, onNews, onStat
   return {
     status,
     stop,
+    /**
+     * 방금 연결했다: 소식을 기다리지 않고 방에 이 폰을 바로 적는다. 연결 링크를 보내느라 곧 카톡으로 넘어가도,
+     * 받은 쪽이 연결할 방이 있게 한다. 안 되면 나중에 듣기 시작할 때 다시 적는다(settleAll).
+     */
+    enter() {
+      entering = register(true).catch(() => {});
+    },
     /** 화면이 보인다. again이면 듣고 있었어도 새로 연결한다(인터넷이 바뀌었을 때) */
     wake({ again: fresh = false } = {}) {
       if (stopped) return;
@@ -302,7 +312,7 @@ export function createClient({ url, keys, phone, getState, apply, onNews, onStat
     /** 연결을 끊는다: 저장소에서 이 폰을 빼고, 마지막 폰이면 방을 통째로 지운다. 저장소에 닿지 못하면 던진다 */
     async leave() {
       stop();
-      await work; // 가던 올리기가 지운 뒤에 닿지 않게
+      await Promise.all([work, entering]); // 가던 것이 지운 뒤에 닿지 않게
       const { value } = await ask("GET", "/phones");
       const others = Object.keys(value ?? {}).some((p) => p !== phone);
       await ask("DELETE", others ? `/phones/${phone}` : "");

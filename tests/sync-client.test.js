@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createWorld, plainKeys, ROOM } from "./sync-world.js";
-import { roomExists } from "../js/sync/client.js";
+import { phonesIn } from "../js/sync/client.js";
 import { share, unshare, endTrip, disconnect, isShared, sending } from "../js/sync/state.js";
 import { getTrip, updateItem, addItem, updateTrip } from "../js/store.js";
 
@@ -336,17 +336,40 @@ test("leaving takes this phone out, and the last one clears the room", async () 
   assert.equal(b.state.trips.length, 1);
 });
 
-test("roomExists asks only whether someone made the room", async () => {
-  const { world, a } = await pair();
+test("a phone that connects and goes straight to another app is already in the room", async () => {
+  // [연결 링크 보내기]를 누르면 공유 창에서 바로 카톡으로 넘어간다. 그때 방이 없으면 받은 쪽이 연결할 수 없다
+  const world = createWorld();
+  const a = world.createPhone("phoneA").open();
+  a.net.delay = (what) => (what === "소식" || what === "듣기" ? 5000 : 50);
+  a.client.enter();
+  a.client.sleep();
+  await world.run(1000);
+  assert.deepEqual(world.db.read(`rooms/${ROOM}/phones`).value, { phoneA: true });
+  assert.equal(a.requests[0].keepalive, true, "앱을 나가도 브라우저가 끝까지 보낸다");
+});
+
+test("connecting without internet is not an error, and is finished later", async () => {
+  const world = createWorld();
+  const a = world.createPhone("phoneA").open();
+  a.net.up = false;
+  a.client.enter();
+  await world.run(1000);
+  assert.deepEqual(a.errors, []);
+  a.setOnline(true);
+  await world.run(3000);
+  assert.deepEqual(world.db.read(`rooms/${ROOM}/phones`).value, { phoneA: true });
+});
+
+test("phonesIn tells which phones are in a room, and fails if the store could not be asked", async () => {
+  const { world } = await pair();
   const fetch = async (url) => {
     const { ok, value } = world.db.read(new URL(url).pathname.replace(/\.json$/, ""));
     return { ok, status: ok ? 200 : 401, json: async () => value };
   };
-  assert.equal(await roomExists("https://db.example", plainKeys.room, fetch), true);
-  assert.equal(await roomExists("https://db.example", "f".repeat(32), fetch), false);
-  await assert.rejects(roomExists("https://db.example", "x", fetch));
-  await assert.rejects(roomExists("https://db.example", ROOM, async () => { throw new TypeError("offline"); }));
-  assert.ok(a);
+  assert.deepEqual((await phonesIn("https://db.example", plainKeys.room, fetch)).sort(), ["phoneA", "phoneB"]);
+  assert.deepEqual(await phonesIn("https://db.example", "f".repeat(32), fetch), []);
+  await assert.rejects(phonesIn("https://db.example", "x", fetch));
+  await assert.rejects(phonesIn("https://db.example", ROOM, async () => { throw new TypeError("offline"); }));
 });
 
 test("a changed period and an item added on the cut day end up the same on both phones", async () => {

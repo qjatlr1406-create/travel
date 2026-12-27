@@ -121,4 +121,9 @@ test("reload gives what another window of the same phone saved, and null when no
   storage.setItem(STORAGE_KEY, "{broken");
   assert.equal(reload(storage, state), null);
   assert.equal(reload({ getItem: () => { throw new Error("SecurityError"); } }, state), null);
+
+  // 옛 버전이 저장한 글은 읽을 때 빠진 칸이 채워져서 글이 다르다. 내용이 같으면 바뀐 것이 아니다
+  const old = { version: 1, trips: [{ id: "t", name: "강릉", start: "2027-02-14", end: "2027-02-14", region: "domestic", days: {} }] };
+  storage.setItem(STORAGE_KEY, JSON.stringify(old));
+  assert.equal(reload(storage, load(storage).state), null);
 });

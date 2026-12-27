@@ -104,6 +104,7 @@ const ICONS = {
   chevronLeft: ["M15 6l-6 6 6 6"],
   chevronRight: ["M9 6l6 6-6 6"],
   check: ["M5 12.5l4.5 4.5L19 7.5"],
+  people: ["M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 0 0 0 7z", "M2.5 20a6.5 6.5 0 0 1 13 0", "M16 4.4a3.5 3.5 0 0 1 0 6.2", "M18 13.9a6.5 6.5 0 0 1 3.5 6.1"],
   // 일정 카테고리(시안 A의 그림): 관광·식사·카페·술·쇼핑·숙소·이동·기타
   "cat-sight": ["M4 8h3l2-3h6l2 3h3v11H4z", "M12 9.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z"],
   "cat-food": ["M3 11h18", "M5 11a7 7 0 0 0 14 0", "M12 18v3M9 21h6", "M8 3l3 8M15 3l-2 8"],
@@ -136,15 +137,15 @@ export function icon(name, size = 20) {
  * 아래에서 올라오는 입력 시트: 손잡이 막대, 가운데 제목, 내용, 아래에 붙은 버튼 줄.
  * action(예: 일정 [삭제])은 제목 오른쪽 위에 보이지만, 시트를 열 때 먼저 눌리지 않게 순서는 내용 뒤에 둔다.
  */
-/** 화면 아래에 잠깐(2초) 뜨는 알림. 화면을 다시 그려도 남도록 #app 밖(body)에 붙인다 */
-export function toast(text) {
+/** 화면 아래에 잠깐(2초, 긴 글은 더 길게) 뜨는 알림. 화면을 다시 그려도 남도록 #app 밖(body)에 붙인다 */
+export function toast(text, ms = 2000) {
   document.querySelector(".toast")?.remove();
   const el = h("div", { class: "toast", role: "status" });
   document.body.append(el);
   requestAnimationFrame(() => {
     el.textContent = text; // 붙인 뒤에 글자를 넣어야 화면 읽기 프로그램이 읽는다
   });
-  setTimeout(() => el.remove(), 2000);
+  setTimeout(() => el.remove(), ms);
 }
 
 export function openSheet(title, body, buttons, { action = null, className = "" } = {}) {

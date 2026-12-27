@@ -3,13 +3,13 @@ import {
   todayStr, formatDayLabel, formatDayDot, formatPeriod, nightsLabel, tripCountdown, formatLongDay, formatPillDay, dayTo,
 } from "./dates.js";
 import {
-  getTrip, validateTrip, createTrip, updateTrip, daysLostByPeriodChange, deleteTrip,
+  getTrip, validateTrip, createTrip, updateTrip, daysLostByPeriodChange,
   setLastTrip, sortTrips, defaultDay,
   addItem, updateItem, deleteItem, moveItem, moveItemToDay, reorderItem, toggleDone, setNotice, mapUrl, mapLabel,
   exportJson, importJson, backupFileName, stalePins, setPin, setDest,
   addCheck, toggleCheck, updateCheck, deleteCheck, CHECK_GROUPS, CHECK_GROUP_LABELS, receiveTrip,
 } from "./store.js";
-import { load, save, openStorage } from "./storage.js";
+import { load, save, reload, openStorage } from "./storage.js";
 import {
   numberPins, distanceMeters, formatDistance, googlePlaceUrl, googleDirectionsUrl, GROUPS, GROUP_LABELS, GROUP_COLORS, GROUP_SOFT,
   pinFromPlace, destFromPlace, searchBias, dayMapView,
@@ -23,6 +23,15 @@ import { pickRange } from "./rangeCalendar.js";
 import { enableDragSort } from "./dragSort.js";
 import { dayShareText, tripShareText } from "./share.js";
 import { encodeTrip, decodeCode, findCode, transferLink, transferMessage, TransferError } from "./transfer.js";
+import { SYNC_URL } from "./config.js";
+import {
+  connect, disconnect, isShared, sharedTrips, share, unshare, endTrip, hideTrip, overlay, keepShared,
+} from "./sync/state.js";
+import { newSecret, newPhone, openRoom, joinLink, joinMessage, findJoin } from "./sync/seal.js";
+import { createClient, phonesIn } from "./sync/client.js";
+import {
+  newsText, syncRow, syncLine, showStatusIn, sharedBadge, introParts, connectedParts, joinCard, shareField, deleteChoice,
+} from "./sync/view.js";
 
 const app = document.getElementById("app");
 
@@ -32,11 +41,32 @@ let { state, warning } = load(storage);
 warning = opened.warning ?? warning;
 let saveFailed = false;
 
-function commit(next) {
+/** 이 폰에 저장한다 */
+function saveState(next) {
   state = next;
   saveFailed = !save(storage, state);
+}
+
+/** 사용자가 고친 것: 저장하고, 같이 보는 여행이면 다른 폰에도 가게 알린다 */
+function keep(next) {
+  saveState(next);
+  client?.changed();
+}
+
+function commit(next) {
+  keep(next);
   render();
 }
+
+/**
+ * 화면이나 시트에 보이던 여행(shown)에서 고친 것을 지금 여행에 얹는다.
+ * 보고 있는 사이 다른 폰이 고쳤으면 그것도 남고, 여행이 없어졌으면 이 폰에만 있는 여행으로 되살린다.
+ */
+const edited = (shown, change) => overlay(state, shown, getTrip(change({ trips: [shown] }), shown.id));
+
+// 같이 보기를 쓸 수 있는지: 저장소 주소가 있고(비우면 이 기능만 꺼진다), 브라우저가 암호와 실시간 받기를 할 줄 안다
+const syncOn = Boolean(SYNC_URL && globalThis.crypto?.subtle && globalThis.EventSource);
+const sharedNow = (tripId) => syncOn && isShared(state, tripId);
 
 // ---- 카테고리 표시: 연한 색 동그라미 안 진한 색 아이콘, 연한 바탕에 진한 글자 이름표 ----
 const catKey = (key) => (GROUPS.includes(key) ? key : "etc");
@@ -59,6 +89,8 @@ function parseRoute() {
   if (parts[0] === "new") return { name: "new" };
   if (parts[0] === "backup") return { name: "backup" };
   if (parts[0] === "r") return { name: "receive" }; // 다른 폰이 보낸 링크: 코드는 receiveView가 주소에서 찾는다
+  if (parts[0] === "j") return { name: "join" }; // 다른 폰이 보낸 연결 링크
+  if (parts[0] === "sync" && syncOn) return { name: "sync" };
   if (parts[0] === "trip" && parts[1]) {
     const name = parts[2] === "edit" ? "edit" : parts[2] === "list" ? "checklist" : "trip";
     return { name, tripId: parts[1], day: params.get("day") };
@@ -80,18 +112,59 @@ function renderIfTripView() {
   if (parseRoute().name === "trip") render();
 }
 
+// 다른 폰이나 이 폰의 다른 창이 고친 것을 저절로 보여 주는 화면. 여행 설정 등은 다시 그리면 적던 내용이 지워진다
+const LIVE_SCREENS = ["list", "trip", "checklist", "sync"];
+const SETTLE_MS = 300; // 손을 떼면 누르기(click)가 지나갈 때까지, 칸을 떠나면 다음 칸으로 갈 때까지 기다린다
+let stale = false; // 화면보다 새로운 내용이 있다
+let pressing = false; // 누르고 있다(카드를 끄는 중일 수도 있다)
+let lastTouch = 0;
+let drawTimer = null;
+
+/** 뒤에서 내용이 바뀌었다: 하던 일이 끝나는 대로 다시 그린다 */
+function refresh() {
+  stale = true;
+  clearTimeout(drawTimer);
+  drawTimer = setTimeout(drawWhenIdle, 0);
+}
+
+function drawWhenIdle() {
+  clearTimeout(drawTimer);
+  const typing = app.contains(document.activeElement) && document.activeElement.matches("input[type=text], textarea");
+  if (!stale || pressing || typing || !LIVE_SCREENS.includes(parseRoute().name)) return; // 하던 일이 끝나면 다시 불린다
+  const wait = lastTouch + SETTLE_MS - performance.now();
+  if (wait > 0) drawTimer = setTimeout(drawWhenIdle, wait);
+  else render();
+}
+
+/** 손을 뗐거나, 칸을 떠났거나, 화면을 밀었다 */
+function touched() {
+  lastTouch = performance.now();
+  if (stale) drawWhenIdle();
+}
+
 function render({ resetScroll = false } = {}) {
-  // 지도 판의 목록은 판 안에서 스크롤되므로, 다시 그려도 보던 자리를 지킨다
+  stale = false;
+  let route = parseRoute();
+  const trip = route.tripId ? getTrip(state, route.tripId) : null;
+  if (route.tripId && !trip) {
+    // 없는 여행(지웠거나 다른 폰이 없앴다). 주소도 목록으로 바꿔서, 그 여행이 다시 생겨도 보던 목록이 갑자기 바뀌지 않게 한다
+    history.replaceState(null, "", "#/");
+    route = { name: "list" };
+    resetScroll = true;
+  }
+  // 지도 판의 목록과 Day 줄은 저마다 따로 스크롤되므로, 다시 그려도 보던 자리를 지킨다
   const keepSheetScroll = resetScroll ? 0 : app.querySelector(".sheet-scroll")?.scrollTop ?? 0;
+  const keepPillScroll = resetScroll ? null : app.querySelector(".day-pills")?.scrollLeft;
   afterRender = [];
-  const route = parseRoute();
   let view;
   if (route.name === "new") view = tripForm(null);
-  else if (route.name === "edit") view = getTrip(state, route.tripId) ? tripForm(getTrip(state, route.tripId)) : listView();
-  else if (route.name === "trip") view = getTrip(state, route.tripId) ? tripView(getTrip(state, route.tripId), route) : listView();
-  else if (route.name === "checklist") view = getTrip(state, route.tripId) ? checklistView(getTrip(state, route.tripId), route) : listView();
+  else if (route.name === "edit") view = tripForm(trip);
+  else if (route.name === "trip") view = tripView(trip, route);
+  else if (route.name === "checklist") view = checklistView(trip, route);
   else if (route.name === "backup") view = backupView();
   else if (route.name === "receive") view = receiveView();
+  else if (route.name === "join") view = joinView();
+  else if (route.name === "sync") view = syncView();
   else view = listView();
   app.replaceChildren(...banners().filter(Boolean), view);
   app.classList.toggle("map-layout", view.classList.contains("has-map"));
@@ -101,7 +174,7 @@ function render({ resetScroll = false } = {}) {
   const active = app.querySelector(".day-pill[aria-current=page]");
   if (active) {
     const nav = active.parentElement;
-    nav.scrollLeft = active.offsetLeft - nav.clientWidth / 2 + active.clientWidth / 2;
+    nav.scrollLeft = keepPillScroll ?? active.offsetLeft - nav.clientWidth / 2 + active.clientWidth / 2;
   }
   for (const fn of afterRender) fn();
 }
@@ -141,7 +214,8 @@ function heroCard(trip, today) {
     h("div", { class: `hero-band hero-${trip.region}` },
       heroArt(),
       h("span", { class: "hero-vehicle", "data-vehicle": tripIcon(trip.region) }, icon(tripIcon(trip.region), 20)),
-      h("span", { class: "hero-badge" }, icon(domestic ? "pin" : "globe", 14), domestic ? "국내" : "해외")),
+      h("span", { class: "hero-badge" }, icon(domestic ? "pin" : "globe", 14), domestic ? "국내" : "해외"),
+      sharedNow(trip.id) && sharedBadge()),
     h("div", { class: "hero-body" },
       h("div", { class: "hero-info" },
         h("div", { class: "trip-name" }, trip.name),
@@ -167,7 +241,8 @@ function tripRow(trip, today) {
     h("span", { class: "ticket-main" },
       h("span", { class: "ticket-text" },
         h("span", { class: "trip-name" }, trip.name),
-        h("span", { class: "ticket-sub" }, `${formatPeriod(trip.start, trip.end, today)} · ${trip.region === "domestic" ? "국내" : "해외"}`)),
+        h("span", { class: "ticket-sub" },
+          `${formatPeriod(trip.start, trip.end, today)} · ${trip.region === "domestic" ? "국내" : "해외"}${sharedNow(trip.id) ? " · 같이 보기" : ""}`)),
       h("span", { class: "ticket-when" }, when)));
 }
 
@@ -183,12 +258,14 @@ function listView() {
       h("div", { class: "list-actions" },
         h("button", { class: "pill-btn", type: "button", onClick: openReceiveSheet }, icon("inbox", 18), "받기"),
         h("a", { class: "pill-btn", href: "#/backup" }, icon("download", 18), "백업"))),
+    syncOn && state.sync && syncLine(syncStatus),
     state.trips.length === 0 && h("p", { class: "empty" }, "아직 여행이 없어요. 새 여행을 만들어 보세요."),
     upcoming.length > 0 && h("h2", { class: "group" }, "다가오는 여행"),
     first && heroCard(first, today),
     rest.map((t) => tripRow(t, today)),
     past.length > 0 && h("h2", { class: "group" }, "지난 여행"),
     past.map((t) => tripRow(t, today)),
+    syncOn && !state.sync && syncRow(),
     h("div", { class: "bottom-actions" },
       h("button", { class: "btn btn-primary new-trip", type: "button", onClick: () => (location.hash = "#/new") },
         icon("plus", 20), "새 여행"),
@@ -252,6 +329,8 @@ function tripForm(trip) {
     h("input", { type: "radio", name: "region", value, checked: trip?.region === value }), h("span", {}, label));
   const destPart = destEditor(trip?.dest ?? null);
   destPart.el.hidden = trip?.region !== "overseas";
+  const shared = Boolean(trip) && sharedNow(trip.id);
+  const sharePart = syncOn && state.sync && shareField(shared);
 
   // 여행 기간: 줄을 누르면 달력이 올라온다. 고른 값은 숨은 칸(#trip-start, #trip-end)에 두고 [저장]할 때 읽는다
   const startInput = h("input", { id: "trip-start", type: "hidden", value: trip?.start ?? "" });
@@ -282,6 +361,7 @@ function tripForm(trip) {
       h("div", { class: "segmented" }, radio("domestic", "국내"), radio("overseas", "해외")),
       h("p", { class: "hint" }, "국내 여행은 네이버 지도, 해외 여행은 구글 지도로 장소를 열어요.")),
     destPart.el,
+    sharePart,
     error,
     h("button", { class: "btn btn-primary", type: "submit" }, "저장"),
   );
@@ -306,20 +386,26 @@ function tripForm(trip) {
       error.textContent = problem;
       return;
     }
+    // 같이 보기는 여기서 바꿨을 때만 켜거나 끈다: 설정을 열어 둔 사이 다른 폰이 끈 것을 다시 켜지 않는다
+    const wantShared = sharePart ? form.querySelector("input[name=share]:checked").value === "on" : shared;
     if (!trip) {
       const { state: next, trip: created } = createTrip(state, values);
-      state = next;
-      saveFailed = !save(storage, state);
+      keep(wantShared ? share(next, created.id) : next);
       location.hash = `#/trip/${created.id}`;
       return;
     }
     const lost = daysLostByPeriodChange(trip, values.start, values.end);
     if (lost.length && !confirm(`${lost.map(formatDayLabel).join(", ")} 일정이 지워져요. 계속할까요?`)) return;
-    state = updateTrip(state, trip.id, values);
-    saveFailed = !save(storage, state);
+    if (shared && !wantShared && !confirm(`'${trip.name}' 여행을 이 폰에서만 볼까요? 다른 폰에서는 이 여행이 없어져요.`)) return;
+    const next = edited(trip, (s) => updateTrip(s, trip.id, values));
+    keep(wantShared === shared ? next : (wantShared ? share : unshare)(next, trip.id));
     location.hash = `#/trip/${trip.id}`;
   });
 
+  const remove = (next) => {
+    keep(next);
+    location.hash = "#/";
+  };
   return h("section", { class: "view" },
     h("header", { class: "topbar" },
       h("a", { class: "icon-btn", href: trip ? `#/trip/${trip.id}` : "#/", "aria-label": "뒤로" }, icon("back", 22)),
@@ -328,10 +414,9 @@ function tripForm(trip) {
     trip && h("button", {
       class: "btn btn-danger", type: "button",
       onClick: () => {
-        if (!confirm(`'${trip.name}' 여행을 지울까요? 일정도 모두 지워져요.`)) return;
-        state = deleteTrip(state, trip.id);
-        saveFailed = !save(storage, state);
-        location.hash = "#/";
+        const here = () => remove(hideTrip(state, trip.id));
+        if (sharedNow(trip.id)) deleteChoice(trip.name, { onHide: here, onEnd: () => remove(endTrip(state, trip.id)) });
+        else if (confirm(`'${trip.name}' 여행을 지울까요? 일정도 모두 지워져요.`)) here();
       },
     }, "여행 삭제"),
   );
@@ -343,8 +428,7 @@ let pendingFlash = null; // 다른 날로 옮긴 일정의 id: 그날 화면을 
 
 /** 다른 날로 옮긴(또는 다른 날에 새로 넣은) 일정: 저장하고 그날 화면으로 가서 그 일정을 강조한다 */
 function showOnDay(next, tripId, toDate, itemId) {
-  state = next;
-  saveFailed = !save(storage, state);
+  keep(next);
   pendingFlash = itemId;
   const hash = `#/trip/${tripId}?day=${toDate}`;
   if (location.hash === hash) render(); // 주소가 이미 같으면 hashchange가 오지 않는다
@@ -389,11 +473,11 @@ function timelineItem(trip, date, item, { n, index, count, mapReady }) {
     ? h("div", { class: "tl-edit" },
       h("button", {
         class: "icon-btn small", type: "button", "aria-label": "위로", disabled: index === 0,
-        onClick: () => commit(moveItem(state, trip.id, date, item.id, -1)),
+        onClick: () => commit(edited(trip, (s) => moveItem(s, trip.id, date, item.id, -1))),
       }, icon("up", 18)),
       h("button", {
         class: "icon-btn small", type: "button", "aria-label": "아래로", disabled: index === count - 1,
-        onClick: () => commit(moveItem(state, trip.id, date, item.id, 1)),
+        onClick: () => commit(edited(trip, (s) => moveItem(s, trip.id, date, item.id, 1))),
       }, icon("down", 18)),
       h("button", {
         class: "icon-btn small danger", type: "button", "aria-label": "삭제",
@@ -407,7 +491,7 @@ function timelineItem(trip, date, item, { n, index, count, mapReady }) {
       }, h("span", { class: "map-pill" }, "지도")),
       h("label", { class: "check-hit" }, h("input", {
         type: "checkbox", class: "item-check", checked: item.done, "aria-label": "완료",
-        onChange: () => commit(toggleDone(state, trip.id, date, item.id)),
+        onChange: () => commit(edited(trip, (s) => toggleDone(s, trip.id, date, item.id))),
       })),
     ];
   return h("li", { class: `tl-item${item.done ? " done" : ""}`, id: `item-${item.id}`, "data-item": item.id },
@@ -621,16 +705,12 @@ async function refreshStale(tripId) {
     }
   }
   if (next === state) return;
-  state = next;
-  saveFailed = !save(storage, state);
+  keep(next);
   renderIfTripView();
 }
 
 function tripView(trip, route) {
-  if (state.lastTripId !== trip.id) {
-    state = setLastTrip(state, trip.id);
-    saveFailed = !save(storage, state);
-  }
+  if (state.lastTripId !== trip.id) saveState(setLastTrip(state, trip.id));
   const dates = Object.keys(trip.days).sort();
   const date = trip.days[route.day] ? route.day : defaultDay(trip, todayStr());
   const day = trip.days[date];
@@ -701,9 +781,9 @@ function tripView(trip, route) {
   const draggable = (scroller) => items.length > 0 && !editMode && enableDragSort(list, {
     scroller,
     currentDate: date,
-    onReorder: (itemId, toIndex) => commit(reorderItem(state, trip.id, date, itemId, toIndex)),
+    onReorder: (itemId, toIndex) => commit(edited(trip, (s) => reorderItem(s, trip.id, date, itemId, toIndex))),
     onMoveDay: (itemId, toDate) => {
-      commit(moveItemToDay(state, trip.id, date, itemId, toDate));
+      commit(edited(trip, (s) => moveItemToDay(s, trip.id, date, itemId, toDate)));
       toast(`${dayTo(dates.indexOf(toDate) + 1)} 옮겼어요`);
     },
     onCancel: () => render(),
@@ -920,15 +1000,16 @@ function itemSheet(trip, date, item) {
     }
     const toDate = form.querySelector("input[name=item-day]:checked")?.value ?? date;
     dialog.close();
-    if (toDate === date) {
-      commit(item ? updateItem(state, trip.id, date, item.id, fields) : addItem(state, trip.id, date, fields).state);
-    } else if (item) {
-      // 다른 날을 골랐으면 고친 내용을 저장하고 그날 맨 끝으로 보낸다(장소·메모·완료 표시는 그대로)
-      showOnDay(moveItemToDay(updateItem(state, trip.id, date, item.id, fields), trip.id, date, item.id, toDate), trip.id, toDate, item.id);
-    } else {
-      const added = addItem(state, trip.id, toDate, fields);
-      showOnDay(added.state, trip.id, toDate, added.item.id);
-    }
+    let itemId = item?.id;
+    const next = edited(trip, (s) => {
+      // 다른 날을 골랐으면 고친 내용을 저장하고 그날 맨 끝으로 보낸다(장소·메모·완료 표시는 그대로). 같은 날이면 자리도 그대로다
+      if (item) return moveItemToDay(updateItem(s, trip.id, date, item.id, fields), trip.id, date, item.id, toDate);
+      const added = addItem(s, trip.id, toDate, fields);
+      itemId = added.item.id;
+      return added.state;
+    });
+    if (toDate === date) commit(next);
+    else showOnDay(next, trip.id, toDate, itemId);
   };
   const remove = () => {
     if (!confirm(`'${item.title}' 일정을 지울까요?`)) return;
@@ -954,7 +1035,7 @@ function noticeSheet(trip, date) {
     e.preventDefault();
     const text = dialog.querySelector("#notice-text").value;
     dialog.close();
-    commit(setNotice(state, trip.id, date, text));
+    commit(edited(trip, (s) => setNotice(s, trip.id, date, text)));
   };
   dialog = openSheet(`${formatDayLabel(date)} 안내`, [
     h("label", { class: "field" }, "노란 안내 박스에 보일 내용 (비우면 숨겨져요)",
@@ -1065,7 +1146,8 @@ function receivePreview(raw) {
   if (!got) return null;
   const mine = got.replaced ? getTrip(state, got.trip.id) : null;
   const note = mine
-    ? `이 폰의 '${mine.name}'${objectParticle(mine.name)} 받은 내용으로 바꿔요. 이 폰에서 고친 내용은 사라져요.`
+    ? `이 폰의 '${mine.name}'${objectParticle(mine.name)} 받은 내용으로 바꿔요. 이 폰에서 고친 내용은 사라져요.${
+      sharedNow(mine.id) ? " 같이 보는 여행이라 다른 폰에서도 바뀌어요." : ""}`
     : state.trips.some((t) => t.name === got.trip.name) ? "이름이 같은 여행이 따로 있어요. 하나 더 생겨요." : null;
   const count = Object.values(got.trip.days).reduce((n, d) => n + d.items.length, 0);
   const card = h("div", { class: "receive-card" },
@@ -1083,28 +1165,40 @@ function putReceived(raw) {
   toast(`'${got.trip.name}'${objectParticle(got.trip.name)} ${got.replaced ? "바꿨어요" : "넣었어요"}`);
 }
 
-/** 목록 [받기]: 받은 링크를 붙여 넣으면 미리 보여 주고, [넣기](같은 여행이면 [바꾸기])로 넣는다 */
+/** 목록 [받기]: 받은 링크를 붙여 넣으면 미리 보여 주고, [넣기](같은 여행이면 [바꾸기], 연결 링크면 [연결하기])를 누를 수 있게 한다 */
 function openReceiveSheet() {
-  let raw = null;
+  let act = null; // 붙여 넣은 글로 할 일
   let seq = 0; // 글이 빨리 바뀌면 마지막 글의 결과만 보여 준다
   const error = h("p", { class: "form-error receive-error", role: "alert" });
   const preview = h("div", { class: "receive-preview" });
-  const put = h("button", {
-    class: "btn btn-primary", type: "button", disabled: true,
-    onClick: () => {
-      if (!raw) return;
-      dialog.close();
-      putReceived(raw);
-    },
-  }, "넣기");
+  const button = h("button", { class: "btn btn-primary", type: "button", disabled: true, onClick: () => act?.() }, "넣기");
+  const ready = (label, todo) => {
+    act = todo;
+    button.textContent = label;
+    button.disabled = false;
+  };
   const show = async (text) => {
     const mine = ++seq;
-    raw = null;
-    put.disabled = true;
-    put.textContent = "넣기";
+    act = null;
+    button.disabled = true;
+    button.textContent = "넣기";
     error.textContent = "";
     preview.replaceChildren();
     if (!text.trim()) return;
+    const join = findJoin(text);
+    if (join) {
+      error.textContent = joinProblem(join) ?? "";
+      if (error.textContent) return;
+      preview.replaceChildren(joinCard());
+      ready("연결하기", () => pressJoin(button, error, join.secret, {
+        wanted: () => dialog.open && mine === seq, // 기다리는 사이 시트를 닫거나 다른 글을 붙여 넣으면 그만둔다
+        onDone: () => {
+          dialog.close();
+          render();
+        },
+      }));
+      return;
+    }
     const result = await readReceived(text);
     if (mine !== seq) return;
     const p = result.raw && receivePreview(result.raw);
@@ -1112,10 +1206,11 @@ function openReceiveSheet() {
       error.textContent = RECEIVE_ERRORS[result.error ?? "bad"];
       return;
     }
-    raw = result.raw;
     preview.replaceChildren(p.card, p.note ?? "");
-    put.textContent = p.replaced ? "바꾸기" : "넣기";
-    put.disabled = false;
+    ready(p.replaced ? "바꾸기" : "넣기", () => {
+      dialog.close();
+      putReceived(result.raw);
+    });
   };
   const input = h("textarea", {
     id: "receive-text", class: "receive-text", rows: 3, placeholder: "여기를 길게 눌러 붙여넣기", autocomplete: "off",
@@ -1146,7 +1241,7 @@ function openReceiveSheet() {
     preview,
   ], [
     h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),
-    put,
+    button,
   ]);
 }
 
@@ -1168,12 +1263,15 @@ function receiveView() {
       if (location.hash === hash) show(result);
     });
   }
-  return h("section", { class: "view receive-view" },
-    h("header", { class: "topbar" },
-      h("a", { class: "icon-btn", href: "#/", "aria-label": "여행 목록" }, icon("back", 22)),
-      h("h1", {}, "받기")),
-    body);
+  return screen("receive-view", "받기", body);
 }
+
+/** 목록에서 들어가는 화면의 틀: 왼쪽 위 <와 제목 */
+const screen = (className, title, ...parts) => h("section", { class: `view ${className}` },
+  h("header", { class: "topbar" },
+    h("a", { class: "icon-btn", href: "#/", "aria-label": "여행 목록" }, icon("back", 22)),
+    h("h1", {}, title)),
+  parts);
 
 function receiveLinkParts(result) {
   const fail = (text) => [h("p", { class: "form-error", role: "alert" }, text)];
@@ -1188,15 +1286,19 @@ function receiveLinkParts(result) {
     }, p.replaced ? "바꾸기" : "넣기")];
   }
   // 이 브라우저의 여행과 견준 말(p.note)은 앱과 상관없으니 보이지 않는다
-  const link = transferLink(appBase(), result.code);
+  return [p.card, ...takeToApp("루트온 앱에 넣으려면", transferLink(appBase(), result.code),
+    "[붙여넣기]를 누른 뒤 [넣기](이미 받은 여행이면 [바꾸기])를 누르세요.")];
+}
+
+/** 홈 화면 앱이 아닌 곳에서 열린 링크: 복사해서 앱의 [받기]로 가져가게 한다 */
+function takeToApp(title, link, lastStep) {
   const host = appBase().replace(/^https?:\/\//, "").replace(/\/$/, "");
   return [
-    p.card,
-    h("h2", { class: "receive-title" }, "루트온 앱에 넣으려면"),
+    h("h2", { class: "receive-title" }, title),
     h("ol", { class: "receive-steps" },
       h("li", {}, "아래 [복사]를 누르세요."),
       h("li", {}, "루트온 앱을 열고 '내 여행' 화면의 [받기]를 누르세요. 여행이 열려 있으면 왼쪽 위 <를 먼저 눌러요."),
-      h("li", {}, "[붙여넣기]를 누른 뒤 [넣기](이미 받은 여행이면 [바꾸기])를 누르세요.")),
+      h("li", {}, lastStep)),
     h("button", {
       class: "btn btn-primary", type: "button",
       onClick: () => copyText(link).then(
@@ -1206,6 +1308,157 @@ function receiveLinkParts(result) {
     h("p", { class: "receive-install hint" },
       `루트온이 아직 없으면 먼저 Safari(아이폰)나 Chrome(안드로이드)에서 ${host} 을 열고 '홈 화면에 추가'를 해 주세요.`),
   ];
+}
+
+// ---- 같이 보기: 연결한 폰들이 [같이 보기]를 켠 여행을 함께 고친다(규칙은 js/sync/) ----
+let client = null; // 저장소와 주고받는 것. 연결한 동안만 있다
+let clientPhone; // client가 맡은 연결. 폰 번호(state.sync.phone)는 연결할 때마다 새로 만든다
+let syncStatus = null; // 화면에 적힌 형편
+let statusTimer = null;
+
+/** 저장된 연결(state.sync)에 맞춰 주고받기를 시작하거나 그만둔다. fresh: 방금 연결했다 */
+async function followSync({ fresh = false } = {}) {
+  const { secret, phone } = (syncOn && state.sync) || {};
+  if (phone === clientPhone) return;
+  client?.stop();
+  client = null;
+  clientPhone = phone;
+  clearTimeout(statusTimer);
+  syncStatus = { kind: "busy", others: false };
+  if (!phone) return;
+  const keys = await openRoom(secret);
+  if (clientPhone !== phone) return; // 여는 사이 끊거나 바꿨다
+  client = createClient({
+    url: SYNC_URL, keys, phone,
+    getState: () => {
+      pickUp();
+      return state;
+    },
+    apply: (next, redraw) => {
+      saveState(next);
+      if (redraw) refresh();
+    },
+    onNews: (list) => toast(newsText(list), 4000),
+    onStatus: showStatus,
+  });
+  if (fresh) client.enter();
+  if (!document.hidden) client.wake();
+}
+
+/** 형편을 바꿔 적는다. 잘 되던 중에 잠깐 맞추는 것은 적지 않는다(고칠 때마다 글이 깜빡이지 않게) */
+function showStatus(now) {
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => {
+    syncStatus = now;
+    showStatusIn(app, now);
+  }, now.kind === "busy" && syncStatus.kind === "ok" ? 800 : 0);
+}
+
+/**
+ * 이 폰의 다른 창이 고친 것을 이어받는다(크롬 탭과 홈 화면 앱은 저장한 것을 같이 쓴다). 옛 창이 새 내용을 덮지 않게 한다.
+ * 저장하지 못한 것이 있으면 이 창의 것을 지킨다.
+ */
+function pickUp() {
+  const newer = saveFailed ? null : reload(storage, state);
+  if (!newer) return;
+  state = newer;
+  refresh();
+  followSync();
+}
+
+function leaveRoom() {
+  const old = client;
+  saveState(disconnect(state));
+  followSync();
+  old?.leave().catch(() => {}); // 저장소에 닿지 못하면 방에 이 폰의 번호만 남는다
+}
+
+/** [연결 링크 보내기]: 처음이면 방을 만든다. 폰은 누른 그 순간에만 공유 창을 열어 주므로 기다리지 않고 부른다 */
+function sendJoinLink() {
+  if (!state.sync) {
+    saveState(connect(state, newSecret(), newPhone()));
+    followSync({ fresh: true });
+  }
+  sendText(joinMessage(joinLink(appBase(), state.sync.secret)));
+  render();
+}
+
+function syncView() {
+  if (!state.sync) return screen("sync-view", "같이 보기", h("div", { class: "receive-body" }, introParts(sendJoinLink)));
+  const { upcoming, past } = sortTrips(sharedTrips(state), todayStr());
+  return screen("sync-view", "같이 보기", h("div", { class: "receive-body" }, connectedParts({
+    now: syncStatus, trips: [...upcoming, ...past], onSend: sendJoinLink,
+    onLeave: () => {
+      if (!confirm("연결을 끊을까요? 같이 보던 여행은 이 폰에 그대로 남지만, 더는 같이 바뀌지 않아요.")) return;
+      leaveRoom();
+      render();
+    },
+  })));
+}
+
+const JOIN_ERRORS = {
+  off: "지금은 '같이 보기'를 쓸 수 없어요.",
+  same: "이미 연결된 폰이에요.",
+  other: "이미 다른 폰과 연결돼 있어요. 바꾸려면 '같이 보기' 화면에서 [연결 끊기]를 먼저 해 주세요.",
+  unknown: "아직 쓸 수 없는 링크예요. 보낸 사람에게 루트온을 한 번 열어 달라고 해 주세요.",
+  offline: "인터넷에 연결한 뒤 다시 눌러 주세요.",
+  down: "지금은 연결할 수 없어요. 잠시 뒤 다시 눌러 주세요.",
+};
+
+/** 연결 링크(findJoin의 결과)로 연결할 수 없는 까닭. 해 볼 수 있으면 null */
+const joinProblem = (join) => (!syncOn ? JOIN_ERRORS.off : join.error ? RECEIVE_ERRORS[join.error] : null);
+
+/** 연결한다. 안 되면 까닭을 돌려준다. 저장소에 묻는 사이 wanted()가 false가 되면 연결하지 않는다 */
+async function joinRoom(secret, wanted) {
+  const now = state.sync;
+  if (now?.secret === secret) return JOIN_ERRORS.same;
+  try {
+    const others = async () => (await phonesIn(SYNC_URL, (await openRoom(now.secret)).room)).some((p) => p !== now.phone);
+    if (now && (sharedTrips(state).length > 0 || await others())) return JOIN_ERRORS.other;
+    if ((await phonesIn(SYNC_URL, (await openRoom(secret)).room)).length === 0) return JOIN_ERRORS.unknown;
+  } catch {
+    return navigator.onLine === false ? JOIN_ERRORS.offline : JOIN_ERRORS.down;
+  }
+  if (!wanted()) return null;
+  if (state.sync) leaveRoom(); // 혼자 링크만 만들어 본 방
+  saveState(connect(state, secret, newPhone()));
+  followSync({ fresh: true });
+  toast("다른 폰과 연결했어요");
+  return null;
+}
+
+/** [연결하기]를 눌렀다: 묻는 동안은 다시 누를 수 없고, 안 되면 까닭을 problem 칸에 적는다 */
+async function pressJoin(button, problem, secret, { wanted, onDone }) {
+  problem.textContent = "";
+  button.disabled = true;
+  button.textContent = "연결하는 중…";
+  const why = await joinRoom(secret, wanted);
+  if (!wanted()) return;
+  button.textContent = "연결하기";
+  button.disabled = false;
+  if (why) problem.textContent = why;
+  else onDone();
+}
+
+/** 받은 연결 링크를 눌러 열린 화면(#/j/코드). 홈 화면 앱 안이면 바로 연결하고, 아니면 링크를 앱으로 가져가게 한다 */
+function joinView() {
+  const join = findJoin(location.hash) ?? { error: "cut" };
+  const problem = h("p", { class: "form-error", role: "alert" }, joinProblem(join));
+  const parts = () => {
+    if (joinProblem(join)) return [problem];
+    if (!inAppWindow()) {
+      return [joinCard(), ...takeToApp("루트온 앱에서 연결하려면", joinLink(appBase(), join.secret), "[붙여넣기]를 누른 뒤 [연결하기]를 누르세요.")];
+    }
+    const button = h("button", {
+      class: "btn btn-primary", type: "button",
+      onClick: () => pressJoin(button, problem, join.secret, {
+        wanted: () => button.isConnected,
+        onDone: () => (location.hash = "#/"),
+      }),
+    }, "연결하기");
+    return [joinCard(), button, problem];
+  };
+  return screen("receive-view", "같이 보기", h("div", { class: "receive-body" }, parts()));
 }
 
 // ---- 체크리스트(여행마다 네 칸: 챙길 것·살 것·할 일·기타) ----
@@ -1231,10 +1484,9 @@ function checkGroupSection(trip, group, checks) {
   });
   const add = (e) => {
     e.preventDefault();
-    const next = addCheck(state, trip.id, input.value, group);
-    if (next === state) return; // 빈 글자는 붙이지 않는다
+    if (!input.value.trim()) return; // 빈 글자는 붙이지 않는다
     draftsFor(trip.id)[group] = "";
-    commit(next);
+    commit(edited(trip, (s) => addCheck(s, trip.id, input.value, group)));
     // 다시 그린 같은 칸에 커서를 둔다. 같은 처리 안이라 폰 자판이 닫히지 않고 바로 다음 것을 적는다
     app.querySelector(`#check-text-${group}`)?.focus();
   };
@@ -1243,7 +1495,7 @@ function checkGroupSection(trip, group, checks) {
     h("label", { class: "check-hit" },
       h("input", {
         class: "check-box", type: "checkbox", checked: check.done, "aria-label": check.text,
-        onChange: () => commit(toggleCheck(state, trip.id, check.id)),
+        onChange: () => commit(edited(trip, (s) => toggleCheck(s, trip.id, check.id))),
       })),
     h("button", { class: "check-text", type: "button", onClick: () => checkSheet(trip, check) }, check.text));
   return h("section", { class: "check-group", "data-group": group, "aria-labelledby": `check-h-${group}` },
@@ -1284,7 +1536,7 @@ function checkSheet(trip, check) {
     }
     const group = dialog.querySelector("input[name=check-group]:checked")?.value ?? check.group;
     dialog.close();
-    commit(updateCheck(state, trip.id, check.id, { text, group }));
+    commit(edited(trip, (s) => updateCheck(s, trip.id, check.id, { text, group })));
   };
   const remove = () => {
     if (!confirm(`'${check.text}'을(를) 지울까요?`)) return;
@@ -1305,6 +1557,7 @@ function checkSheet(trip, check) {
 // ---- 백업 ----
 function backupView() {
   const error = h("p", { class: "form-error", role: "alert" });
+  const someShared = () => sharedTrips(state).length > 0; // 같이 보는 여행은 가져오기로 바꾸지 않는다: 다른 폰의 것까지 바뀌므로
 
   const exportBackup = () => {
     const blob = new Blob([exportJson(state)], { type: "application/json" });
@@ -1330,9 +1583,10 @@ function backupView() {
         error.textContent = e.message;
         return;
       }
-      if (!confirm("지금 있는 여행이 모두 백업 내용으로 바뀌어요. 계속할까요?")) return;
-      state = next;
-      saveFailed = !save(storage, state);
+      if (!confirm(someShared()
+        ? "같이 보는 여행은 그대로 두고, 나머지는 모두 백업 내용으로 바뀌어요. 계속할까요?"
+        : "지금 있는 여행이 모두 백업 내용으로 바뀌어요. 계속할까요?")) return;
+      keep(keepShared(state, next));
       location.hash = "#/";
     },
   });
@@ -1346,7 +1600,8 @@ function backupView() {
     h("div", { class: "form" },
       h("p", { class: "hint" }, `여행 ${state.trips.length}개를 파일 하나로 저장해요.`),
       h("button", { class: "btn btn-primary", type: "button", onClick: exportBackup }, "내보내기"),
-      h("p", { class: "hint" }, "백업 파일을 가져오면 지금 있는 여행이 모두 파일 내용으로 바뀌어요."),
+      h("p", { class: "hint" },
+        `백업 파일을 가져오면 지금 있는 여행이 모두 파일 내용으로 바뀌어요.${someShared() ? " 같이 보는 여행은 그대로 둬요." : ""}`),
       h("label", { class: "btn btn-secondary file-btn" }, "가져오기", fileInput),
       error),
   );
@@ -1367,4 +1622,35 @@ window.addEventListener("hashchange", () => {
   render({ resetScroll: true });
 });
 onMapsChange(renderIfTripView);
+
+// 하던 일(누르기, 끌기, 글자 치기, 밀기)이 끝나면 미뤄 둔 그리기를 한다
+document.addEventListener("pointerdown", () => {
+  pressing = true;
+}, true);
+for (const type of ["pointerup", "pointercancel"]) {
+  document.addEventListener(type, () => {
+    pressing = false;
+    touched();
+  }, true);
+}
+document.addEventListener("focusout", touched, true);
+document.addEventListener("scroll", touched, { capture: true, passive: true });
+
+// 화면이 보이는 동안만 다른 폰의 소식을 듣는다
+const onShow = () => {
+  pressing = false;
+  pickUp();
+  client?.wake();
+};
+const onHide = () => client?.sleep();
+document.addEventListener("visibilitychange", () => (document.hidden ? onHide() : onShow()));
+window.addEventListener("pageshow", onShow);
+window.addEventListener("pagehide", onHide);
+window.addEventListener("storage", pickUp);
+for (const type of ["online", "offline"]) {
+  window.addEventListener(type, () => {
+    if (!document.hidden) client?.wake({ again: true });
+  });
+}
+followSync();
 render({ resetScroll: true });

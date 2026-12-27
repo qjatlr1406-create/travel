@@ -3,10 +3,13 @@ const { chromium, devices } = require("playwright");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
+const crypto = require("node:crypto");
+const { createDb, serve } = require("./fake-db.cjs");
 
 const BASE = process.argv[2] || "http://localhost:8123/";
 // 이름에 이 글자가 든 시나리오만 돌린다(쉼표로 여럿). 고치는 동안 빨리 보려고
 const ONLY = process.env.ONLY ? process.env.ONLY.split(",") : null;
+const JOBS = Number(process.env.JOBS ?? 4); // 한 번에 돌리는 수
 const SHOTS = path.join(__dirname, "shots");
 fs.mkdirSync(SHOTS, { recursive: true });
 
@@ -354,6 +357,7 @@ async function backupRestore(page, context, tag) {
 const NEW_FILES = [
   "js/route.js", "js/config.js", "js/ui.js", "js/mapPanel.js", "js/placeSearch.js", "js/maps/google.js", "js/timeWheel.js",
   "js/rangeCalendar.js", "js/dragSort.js", "js/share.js", "js/transfer.js",
+  "js/sync/merge.js", "js/sync/state.js", "js/sync/seal.js", "js/sync/client.js", "js/sync/view.js",
 ];
 
 async function offlineApp(page, context, tag) {
@@ -2324,6 +2328,645 @@ async function timeWheel(page, context, tag) {
   assert.equal(await card(page, "메모 지키기").locator(".tl-time").innerText(), "15:00");
 }
 
+// ---- 같이 보기: 연결한 폰들이 켠 여행을 함께 고친다 ----
+/** 연동 저장소. SYNC_DB=<주소>를 주면 그 저장소로 한다(공식 시험용 저장소나 진짜 저장소) */
+async function syncStore() {
+  if (process.env.SYNC_DB) return { url: process.env.SYNC_DB, db: null, close() {} };
+  const db = createDb();
+  return { db, ...(await serve(db)) };
+}
+
+/** 앱이 이 저장소를 쓰게 한다. 빈 주소는 연동을 끈 버전과 같다 */
+async function useSync(context, url) {
+  await context.route("**/js/config.js", (route) => route.fulfill({
+    contentType: "text/javascript; charset=utf-8",
+    body: `export const GOOGLE_MAPS_KEY = "";\nexport const SYNC_URL = ${JSON.stringify(url)};\n`,
+  }));
+}
+
+/** 이틀짜리 국내 여행 셋: 곧 떠나는 '강릉 주말'(큰 카드, days일), '제주', 끝까지 켜지 않는 '비밀 여행' */
+function syncTrips(days = 2) {
+  const item = (id, title, over = {}) => ({ id, time: "", title, category: "etc", memo: "", place: "", done: false, pin: null, ...over });
+  const trip = (id, name, from, items, length = 2) => {
+    const dates = Array.from({ length }, (_, i) => dayFromToday(from + i));
+    return {
+      id, name, start: dates[0], end: dates.at(-1), region: "domestic", dest: null, checklist: [],
+      days: Object.fromEntries(dates.map((date, i) => [date, { notice: "", items: i ? [] : items }])),
+    };
+  };
+  return {
+    version: 2, lastTripId: null,
+    trips: [
+      trip("t-gang", "강릉 주말", 10, [item("a1", "커피거리", { time: "10:00" }), item("a2", "점심")], days),
+      trip("t-jeju", "제주", 40, [item("b1", "성산일출봉")]),
+      trip("t-secret", "비밀 여행", 70, [item("c1", "깜짝 선물")]),
+    ],
+  };
+}
+
+const SOON = 5000; // 상대가 앱을 보고 있으면 이 안에 바뀐다
+const syncLine = (page, text) => page.locator(".sync-line", { hasText: text });
+const tripCard = (page, name) => page.locator(".trip-card", { hasText: name });
+/** 주소만 바꾼다(앱을 새로 열지 않는다) */
+const goto = (page, hash) => page.evaluate((to) => { location.hash = to; }, hash);
+/** 이 폰에 저장된 내용에 그 글자가 들어올 때까지 */
+const stored = (page, text) => page.waitForFunction((t) => localStorage.getItem("travel-app:v1")?.includes(t), text, { timeout: SOON });
+/** 이 페이지가 띄우는 묻는 창의 글을 모은다. accept면 [확인]도 누른다 */
+function questions(page, { accept = false } = {}) {
+  const asked = [];
+  page.on("dialog", (d) => {
+    asked.push(d.message());
+    if (accept) d.accept();
+  });
+  return asked;
+}
+
+/** 여행 설정에서 [이 폰에서만]이나 [같이 보기]를 골라 저장한다 */
+async function setSharing(page, id, label) {
+  await goto(page, `#/trip/${id}/edit`);
+  await page.locator(".share-field .seg", { hasText: label }).click();
+  await page.getByRole("button", { name: "저장", exact: true }).click();
+  await page.locator(".trip-view").waitFor();
+}
+
+/** 카드를 눌러 연 일정 시트에서 고치고 저장한다 */
+async function editItem(page, title, fields) {
+  await card(page, title).locator(".tl-title").click();
+  const sheet = page.locator("dialog[open]");
+  for (const [id, value] of Object.entries(fields)) await sheet.locator(`#item-${id}`).fill(value);
+  await sheet.getByRole("button", { name: "저장" }).click();
+  await sheet.waitFor({ state: "detached" });
+}
+
+async function pasteLink(page, link) {
+  await page.getByRole("button", { name: "받기", exact: true }).click();
+  const sheet = page.locator("dialog[open]");
+  await sheet.locator("#receive-text").fill(link);
+  return { sheet, join: sheet.getByRole("button", { name: "연결하기", exact: true }), error: sheet.locator(".form-error") };
+}
+
+/** 앱을 가리거나(다른 앱으로 넘어감) 다시 보이게 한다 */
+const setHidden = (page, hidden) => page.evaluate((value) => {
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+  document.dispatchEvent(new Event("visibilitychange"));
+}, hidden);
+
+const joinLinkOf = (secret) => `${BASE}#/j/1.${secret}`;
+const newSecret = () => crypto.randomBytes(16).toString("base64url");
+
+/** 저장된 상태에 연결을 넣는다. shared는 방금 같이 보기를 켠 여행들 */
+const connected = (data, secret, phone, shared = []) => ({
+  ...data, sync: { secret, phone, trips: Object.fromEntries(shared.map((id) => [id, { rev: null, base: null, from: {} }])) },
+});
+
+async function shareTrips(page, context, tag) {
+  const store = await syncStore();
+  try {
+    await fakeShare(context);
+    await useSync(context, store.url);
+    await seed(context, syncTrips());
+    const asked = questions(page);
+
+    // 연결하지 않은 폰: 목록 맨 아래에 줄 하나뿐이다. 여행 설정에 칸이 없고, 저장소를 부르지 않는다
+    await page.goto(`${BASE}#/`);
+    const entry = page.locator("a.sync-row");
+    await entry.waitFor();
+    assert.equal(await entry.innerText(), "다른 폰과 같이 보기");
+    assert.ok(await entry.evaluate((el) => el.nextElementSibling.matches(".bottom-actions")), "목록의 맨 아래에 있다");
+    assert.equal(await page.locator(".sync-line, .hero-shared").count(), 0);
+    await assertTapTargets(page, ".sync-row");
+    await assertTextContrast(page, ".sync-row, .sync-row *");
+    await page.screenshot({ path: path.join(SHOTS, `${tag}-sync-before.png`) });
+    await goto(page, "#/trip/t-gang/edit");
+    await page.locator("#trip-name").waitFor();
+    assert.equal(await page.locator(".share-field").count(), 0);
+
+    // 연결 화면: 하는 법과 [연결 링크 보내기]
+    await goto(page, "#/");
+    await entry.click();
+    const screen = page.locator(".sync-view");
+    await screen.waitFor();
+    assert.equal(await screen.locator("h1").innerText(), "같이 보기");
+    await screen.getByText("고른 여행을 두 폰에서 같이 보고 같이 고칠 수 있어요.").waitFor();
+    assert.deepEqual(await screen.locator(".receive-steps li").allInnerTexts(), [
+      "아래 [연결 링크 보내기]로 상대에게 링크를 보내요.",
+      "상대가 루트온 [받기]에 링크를 붙여 넣으면 연결돼요.",
+      "여행 설정에서 [같이 보기]를 켠 여행만 상대 폰에도 보여요.",
+    ]);
+    await screen.getByText("링크가 있으면 같이 보는 여행을 볼 수 있어요. 같이 볼 사람에게만 보내세요.").waitFor();
+    await assertTapTargets(page, ".sync-view a, .sync-view button");
+    await page.screenshot({ path: path.join(SHOTS, `${tag}-sync-intro.png`) });
+    if (store.state) assert.equal(store.state.requests, 0, "연결하지 않은 폰이 저장소를 불렀다");
+
+    // 누른 처리 안에서 바로 공유 창이 열린다. 보낸 뒤에는 혼자 연결된 화면이다
+    await screen.getByRole("button", { name: "연결 링크 보내기", exact: true }).click();
+    const lines = (await page.evaluate(() => window.__shared[0].text)).split("\n");
+    assert.deepEqual(lines.slice(0, 2), [
+      "[루트온] 여행을 같이 보려면 이 링크로 폰을 연결해 주세요.",
+      "연결하는 법: 링크를 눌러 안내를 따라 주세요. 다른 사람에게는 보내지 마세요.",
+    ]);
+    const link = lines[2];
+    assert.match(link, /#\/j\/1\.[A-Za-z0-9_-]{22}$/);
+    assert.ok(link.startsWith(`${BASE}#/j/`), link);
+    const state = (page_, text) => page_.locator(".sync-state", { hasText: text });
+    await state(page, "아직 연결한 폰이 없어요").waitFor();
+    await page.screenshot({ path: path.join(SHOTS, `${tag}-sync-alone.png`) });
+
+    // 받은 사람이 링크를 누르면(홈 화면 앱이 아닌 곳): 여행 링크와 같은 안내 화면
+    const b = await otherPhone(context, tag);
+    const askedB = questions(b.page, { accept: true });
+    await useSync(b.other, store.url);
+    await b.page.goto(link);
+    const guide = b.page.locator(".receive-view");
+    await guide.locator(".receive-card .trip-name", { hasText: "다른 폰과 같이 보기" }).waitFor();
+    assert.equal(await guide.locator(".receive-card .receive-sub").innerText(),
+      "같이 보는 여행이 이 폰에도 나타나요. 이 폰에만 있는 여행은 상대에게 보이지 않아요.");
+    assert.deepEqual(await guide.locator(".receive-steps li").allInnerTexts(), [
+      "아래 [복사]를 누르세요.",
+      "루트온 앱을 열고 '내 여행' 화면의 [받기]를 누르세요. 여행이 열려 있으면 왼쪽 위 <를 먼저 눌러요.",
+      "[붙여넣기]를 누른 뒤 [연결하기]를 누르세요.",
+    ]);
+    assert.equal(await guide.getByRole("button", { name: "연결하기" }).count(), 0, "홈 화면 앱이 아닌 곳에서는 연결하지 않는다");
+    await b.page.screenshot({ path: path.join(SHOTS, `${tag}-sync-link.png`) });
+    await guide.getByRole("button", { name: "복사", exact: true }).click();
+    await b.page.locator(".toast", { hasText: "복사했어요. 루트온 앱에서 [받기]를 누르세요" }).waitFor();
+    assert.equal(await b.page.evaluate(() => navigator.clipboard.readText()), link);
+
+    // 그 폰의 루트온 [받기] → [붙여넣기] → [연결하기]
+    await b.page.goto(`${BASE}#/`);
+    await b.page.getByRole("button", { name: "받기", exact: true }).click();
+    const sheet = b.page.locator("dialog[open]");
+    await sheet.getByRole("button", { name: "붙여넣기", exact: true }).click();
+    await sheet.locator(".receive-card .trip-name", { hasText: "다른 폰과 같이 보기" }).waitFor();
+    await b.page.screenshot({ path: path.join(SHOTS, `${tag}-sync-join.png`) });
+    await sheet.getByRole("button", { name: "연결하기", exact: true }).click();
+    await sheet.waitFor({ state: "detached" });
+    await b.page.locator(".toast", { hasText: "다른 폰과 연결했어요" }).waitFor();
+    await syncLine(b.page, "다른 폰과 연결됐어요").waitFor({ timeout: SOON });
+    assert.equal(await b.page.locator(".sync-row").count(), 0);
+    await state(page, "다른 폰과 연결됐어요").waitFor({ timeout: SOON }); // 보낸 폰도 저절로 안다
+    assert.deepEqual(await tripNames(b.page), [], "켜지 않은 여행은 가지 않는다");
+
+    // 여행 설정의 새 칸. 켜고 저장하면 상대 목록에 나타나고, 두 폰 모두 카드에 표시가 붙는다
+    await goto(page, "#/trip/t-gang/edit");
+    const field = page.locator(".share-field");
+    await field.waitFor();
+    assert.equal(await field.locator("legend").innerText(), "같이 보기");
+    assert.deepEqual(await field.locator(".seg").allInnerTexts(), ["이 폰에서만", "같이 보기"]);
+    assert.equal(await field.locator("input:checked").getAttribute("value"), "off");
+    assert.equal(await field.locator(".hint").innerText(), "같이 보기를 켜면 연결한 폰에도 이 여행이 보이고, 누가 고치든 똑같이 바뀌어요.");
+    await assertTapTargets(page, ".share-field .seg span");
+    await setSharing(page, "t-gang", "같이 보기");
+    await b.page.locator(".toast", { hasText: "'강릉 주말' 여행을 같이 보게 됐어요" }).waitFor({ timeout: SOON });
+    await goto(page, "#/");
+    for (const p of [page, b.page]) {
+      assert.equal(await tripCard(p, "강릉 주말").locator(".hero-shared").innerText(), "같이 보기");
+      await assertTextContrast(p, ".trip-card.hero, .trip-card.hero *, .sync-line, .sync-line *");
+    }
+    await syncLine(page, "다른 폰과 연결됐어요").waitFor();
+    await assertTapTargets(page, ".sync-line");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(overflow <= 0, `가로로 ${overflow}px 넘침`);
+    await page.screenshot({ path: path.join(SHOTS, `${tag}-sync-list.png`) });
+    await goto(page, "#/trip/t-gang/edit");
+    assert.equal(await field.locator("input:checked").getAttribute("value"), "on");
+    await field.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(SHOTS, `${tag}-sync-field.png`) });
+
+    // 누가 고치든 앱을 다시 열지 않아도 상대 화면이 바뀐다
+    for (const p of [page, b.page]) await goto(p, "#/trip/t-gang");
+    await addItem(page, { title: "경포 해변" });
+    await card(b.page, "경포 해변").waitFor({ timeout: SOON });
+    await card(b.page, "커피거리").getByRole("checkbox", { name: "완료" }).check();
+    await page.waitForFunction(() => document.querySelector("#item-a1 .item-check")?.checked, null, { timeout: SOON });
+
+    // 인터넷이 끊긴 사이 각자 고친 것은 이어지면 합쳐진다
+    await context.setOffline(true);
+    await goto(page, "#/");
+    await syncLine(page, "인터넷이 연결되면 맞춰요").waitFor();
+    await goto(page, "#/trip/t-gang");
+    await editItem(page, "점심", { memo: "순두부" });
+    await editItem(b.page, "점심", { title: "점심 먹기" });
+    await context.setOffline(false);
+    for (const p of [page, b.page]) {
+      await card(p, "점심 먹기").locator(".tl-memo", { hasText: "순두부" }).waitFor({ timeout: SOON });
+    }
+
+    // 끄기: 먼저 묻는다. 끈 폰에는 남고, 보고 있던 상대 화면에서는 없어졌다고 알린다
+    await setSharing(page, "t-gang", "이 폰에서만");
+    assert.equal(asked.at(-1), "'강릉 주말' 여행을 이 폰에서만 볼까요? 다른 폰에서는 이 여행이 없어져요.");
+    await b.page.locator(".toast", { hasText: "같이 보던 '강릉 주말' 여행이 없어졌어요" }).waitFor({ timeout: SOON });
+    await b.page.locator(".list-view").waitFor();
+    assert.deepEqual(await tripNames(b.page), []);
+    assert.equal(new URL(b.page.url()).hash, "#/", "없어진 여행의 주소에 머문다");
+    await card(page, "경포 해변").waitFor();
+
+    // 다시 켠 여행은 보고 있던 목록에 나타난다(그 여행 화면으로 갑자기 넘어가지 않는다)
+    await setSharing(page, "t-gang", "같이 보기");
+    await tripCard(b.page, "강릉 주말").waitFor({ timeout: SOON });
+
+    // 상대가 [이 폰에서만 지우기]: 다시 열어도 돌아오지 않고, 이쪽에는 그대로 있다
+    await goto(b.page, "#/trip/t-gang/edit");
+    await b.page.getByRole("button", { name: "여행 삭제", exact: true }).click();
+    await sheet.waitFor();
+    assert.equal(await sheet.locator(".sheet-title").innerText(), "여행 삭제");
+    assert.deepEqual(await sheet.locator("button").allInnerTexts(), ["이 폰에서만 지우기", "두 폰에서 모두 지우기", "취소"]);
+    await sheet.getByText("다른 폰에는 남아요").waitFor();
+    await assertTapTargets(b.page, "dialog[open] button");
+    await b.page.screenshot({ path: path.join(SHOTS, `${tag}-sync-delete.png`) });
+    await sheet.getByRole("button", { name: "이 폰에서만 지우기" }).click();
+    await b.page.waitForURL(/#\/$/);
+    await b.page.reload();
+    await syncLine(b.page, "다른 폰과 연결됐어요").waitFor({ timeout: SOON });
+    assert.deepEqual(await tripNames(b.page), []);
+    await goto(page, "#/");
+    await tripCard(page, "강릉 주말").locator(".hero-shared").waitFor();
+
+    // 새 여행을 만들 때 바로 켤 수도 있다(처음 값은 '이 폰에서만')
+    await goto(b.page, "#/new");
+    assert.equal(await b.page.locator(".share-field input:checked").getAttribute("value"), "off");
+    await b.page.locator("#trip-name").fill("속초");
+    await b.page.evaluate(([start, end]) => {
+      document.querySelector("#trip-start").value = start;
+      document.querySelector("#trip-end").value = end;
+    }, [dayFromToday(20), dayFromToday(21)]);
+    await b.page.locator(".seg", { hasText: "국내" }).click();
+    await b.page.locator(".share-field .seg", { hasText: "같이 보기" }).click();
+    await b.page.getByRole("button", { name: "저장", exact: true }).click();
+    await b.page.locator(".trip-view").waitFor();
+    await tripCard(page, "속초").waitFor({ timeout: SOON });
+    await tripCard(page, "속초").click();
+    await page.getByRole("link", { name: "여행 설정" }).click();
+    await page.getByRole("button", { name: "여행 삭제", exact: true }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "두 폰에서 모두 지우기" }).click();
+    await b.page.locator(".list-view").waitFor({ timeout: SOON });
+
+    // [두 폰에서 모두 지우기]
+    await setSharing(page, "t-jeju", "같이 보기");
+    await tripCard(b.page, "제주").waitFor({ timeout: SOON });
+    await goto(page, "#/");
+    assert.match(await tripCard(page, "제주").locator(".ticket-sub").innerText(), / · 국내 · 같이 보기$/);
+    assert.doesNotMatch(await tripCard(page, "비밀 여행").innerText(), /같이 보기/);
+    await goto(page, "#/trip/t-jeju/edit");
+    await page.getByRole("button", { name: "여행 삭제", exact: true }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "두 폰에서 모두 지우기" }).click();
+    await page.waitForURL(/#\/$/);
+    await b.page.locator(".toast", { hasText: "같이 보던 '제주' 여행이 없어졌어요" }).waitFor({ timeout: SOON });
+    assert.deepEqual(await tripNames(b.page), []);
+    assert.deepEqual(await tripNames(page), ["강릉 주말", "비밀 여행"]);
+
+    // 연결 화면(연결 뒤): 같이 보는 여행, 링크 다시 보내기, 끊기
+    await goto(page, "#/sync");
+    assert.deepEqual(await screen.locator(".sync-trips a").allInnerTexts(), ["강릉 주말"]);
+    await assertTapTargets(page, ".sync-view a, .sync-view button");
+    await page.screenshot({ path: path.join(SHOTS, `${tag}-sync-screen.png`) });
+    await screen.getByRole("button", { name: "연결 링크 보내기", exact: true }).click();
+    assert.equal((await page.evaluate(() => window.__shared.at(-1).text)).split("\n").at(-1), link, "폰을 바꿔도 같은 링크로 연결한다");
+
+    // [연결 끊기]: 묻고 끊는다. 여행은 폰에 남고, 마지막 폰이 끊으면 저장소에 아무것도 남지 않는다
+    await goto(b.page, "#/sync");
+    await b.page.getByRole("button", { name: "연결 끊기", exact: true }).click();
+    assert.equal(askedB.at(-1), "연결을 끊을까요? 같이 보던 여행은 이 폰에 그대로 남지만, 더는 같이 바뀌지 않아요.");
+    await b.page.locator(".sync-view .receive-steps").waitFor();
+    await state(page, "아직 연결한 폰이 없어요").waitFor({ timeout: SOON });
+    await screen.getByRole("button", { name: "연결 끊기", exact: true }).click();
+    await screen.locator(".receive-steps").waitFor();
+    await goto(page, "#/");
+    await entry.waitFor();
+    assert.deepEqual(await tripNames(page), ["강릉 주말", "비밀 여행"]);
+    assert.equal(await page.locator(".hero-shared").count(), 0);
+    if (store.db) {
+      const room = store.db.log[0].path.split("/")[2];
+      for (let i = 0; i < 50 && store.db.read(`rooms/${room}`).value; i++) await page.waitForTimeout(100);
+      assert.equal(store.db.read(`rooms/${room}`).value, null);
+      // 켜지 않은 여행은 번호조차 가지 않았고, 켠 여행의 글도 읽을 수 있는 모양으로는 가지 않았다
+      const sent = JSON.stringify(store.db.log);
+      for (const word of ["t-secret", "비밀", "깜짝", "강릉", "경포", "순두부"]) assert.ok(!sent.includes(word), `저장소에 '${word}'가 갔다`);
+    }
+    assert.deepEqual(b.errors.filter(notNetwork), [], "상대 폰 페이지 오류");
+    await b.other.close();
+  } finally {
+    store.close();
+  }
+}
+
+/** 연결이 안 되는 까닭들. 시트를 닫지 않고 그 자리에 적는다 */
+async function joinProblems(page, context, tag) {
+  const store = await syncStore();
+  try {
+    await fakeShare(context);
+    await useSync(context, store.url);
+    await seed(context, syncTrips());
+    await page.goto(`${BASE}#/`);
+    const says = async (p, text) => {
+      await p.error.filter({ hasText: text }).waitFor();
+      assert.equal(await p.sheet.count(), 1, "시트가 닫혔다");
+      assert.equal(await p.join.isDisabled(), false, "다시 누를 수 있다");
+    };
+
+    // 보낸 폰이 아직 방을 만들지 않은 링크, 인터넷 없음, 저장소가 답하지 않음
+    const unknown = await pasteLink(page, joinLinkOf(newSecret()));
+    await unknown.join.click();
+    await says(unknown, "아직 쓸 수 없는 링크예요. 보낸 사람에게 루트온을 한 번 열어 달라고 해 주세요.");
+    await context.setOffline(true);
+    await unknown.join.click();
+    await says(unknown, "인터넷에 연결한 뒤 다시 눌러 주세요.");
+    await context.setOffline(false);
+    if (store.setDown) {
+      store.setDown(true);
+      await unknown.join.click();
+      await says(unknown, "지금은 연결할 수 없어요. 잠시 뒤 다시 눌러 주세요.");
+      store.setDown(false);
+    }
+    // 잘린 링크, 망가진 링크, 더 새 버전의 링크
+    const input = unknown.sheet.locator("#receive-text");
+    for (const [secret, text] of [["1.abc", "링크가 잘렸어요."], [`1.${newSecret()}x`, "망가진 링크예요."], [`2.${newSecret()}`, "보낸 쪽 루트온이 더 새 버전이에요."]]) {
+      await input.fill(`${BASE}#/j/${secret}`);
+      await unknown.error.filter({ hasText: text }).waitFor();
+      assert.equal(await unknown.join.count(), 0);
+    }
+    await unknown.sheet.getByRole("button", { name: "취소", exact: true }).click();
+    assert.equal(await page.locator(".sync-line").count(), 0, "아직 연결되지 않았다");
+
+    // 이미 연결된 폰: 같은 링크, 다른 폰과 이어진 링크
+    const mine = newSecret(), theirs = newSecret();
+    const b = await otherPhone(context, tag);
+    await useSync(b.other, store.url);
+    await seed(b.other, connected({ version: 2, lastTripId: null, trips: [] }, mine, "phone-b"));
+    await b.page.goto(`${BASE}#/`);
+    await syncLine(b.page, "아직 연결한 폰이 없어요").waitFor({ timeout: SOON });
+    const first = await pasteLink(page, joinLinkOf(mine));
+    await first.join.click();
+    await first.sheet.waitFor({ state: "detached" });
+    await syncLine(page, "다른 폰과 연결됐어요").waitFor({ timeout: SOON });
+    const again = await pasteLink(page, joinLinkOf(mine));
+    await again.join.click();
+    await says(again, "이미 연결된 폰이에요.");
+    await again.sheet.locator("#receive-text").fill(joinLinkOf(theirs));
+    await again.join.click();
+    await says(again, "이미 다른 폰과 연결돼 있어요. 바꾸려면 '같이 보기' 화면에서 [연결 끊기]를 먼저 해 주세요.");
+    await again.sheet.getByRole("button", { name: "취소", exact: true }).click();
+
+    // 혼자 링크만 만들어 본 폰은 묻지 않고 새 방으로 옮긴다. 홈 화면 앱 안에서 열린 링크 화면에는 [연결하기]가 바로 있다
+    const c = await otherPhone(context, tag, { standalone: true });
+    await fakeShare(c.other);
+    await useSync(c.other, store.url);
+    await c.page.goto(`${BASE}#/sync`);
+    await c.page.locator(".sync-view").waitFor();
+    // 보내자마자 앱이 가려져도(카톡으로 넘어감) 방에 이 폰이 적혀서, 받은 쪽이 바로 연결할 수 있다
+    await c.page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.textContent === "연결 링크 보내기").click());
+    await setHidden(c.page, true);
+    const linkOfC = (await c.page.evaluate(() => window.__shared[0].text)).split("\n").at(-1);
+    const { room } = await c.page.evaluate(async (link) => {
+      const { findJoin, openRoom } = await import("./js/sync/seal.js");
+      return { room: (await openRoom(findJoin(link).secret)).room };
+    }, linkOfC);
+    const phonesOf = async () => Object.keys(await (await fetch(`${store.url}/rooms/${room}/phones.json`)).json() ?? {});
+    for (let i = 0; i < 30 && !(await phonesOf()).length; i++) await page.waitForTimeout(100);
+    assert.equal((await phonesOf()).length, 1, "보내자마자 앱을 나가면 방이 없다");
+    await setHidden(c.page, false);
+    await c.page.locator(".sync-state", { hasText: "아직 연결한 폰이 없어요" }).waitFor({ timeout: SOON });
+    await goto(c.page, `#/j/1.${mine}`);
+    const view = c.page.locator(".receive-view");
+    await view.getByRole("button", { name: "연결하기", exact: true }).click();
+    await c.page.waitForURL(/#\/$/);
+    await syncLine(c.page, "다른 폰과 연결됐어요").waitFor({ timeout: SOON });
+    for (let i = 0; i < 30 && (await phonesOf()).length; i++) await page.waitForTimeout(100);
+    assert.deepEqual(await phonesOf(), [], "혼자 있던 방은 비운다");
+    assert.deepEqual([...b.errors, ...c.errors].filter(notNetwork), []);
+
+    // 저장소가 멈추면 목록에 알리고, 되살아나면 저절로 다시 맞춘다
+    if (store.setDown) {
+      store.setDown(true);
+      await syncLine(page, "지금은 맞출 수 없어요. 여행은 이 폰에 그대로 있어요").waitFor({ timeout: 8000 });
+      store.setDown(false);
+      await syncLine(page, "다른 폰과 연결됐어요").waitFor({ timeout: 15_000 });
+    }
+    for (const p of [b.page, c.page, page]) { // 진짜 저장소에 시험용 방을 남기지 않는다
+      p.on("dialog", (d) => d.accept().catch(() => {}));
+      await goto(p, "#/sync");
+      await p.getByRole("button", { name: "연결 끊기", exact: true }).click();
+      await p.locator(".sync-view .receive-steps").waitFor();
+      await p.waitForTimeout(500);
+    }
+    await b.other.close();
+    await c.other.close();
+  } finally {
+    store.close();
+  }
+}
+
+/** 다른 폰이 고친 것이 와도 이 폰에서 하던 일은 그대로다 */
+async function syncWhileBusy(page, context, tag) {
+  const store = await syncStore();
+  try {
+    const secret = newSecret();
+    await useSync(context, store.url);
+    await seed(context, connected(syncTrips(8), secret, "phone-a", ["t-gang"]));
+    const asked = questions(page);
+    const b = await otherPhone(context, tag);
+    await useSync(b.other, store.url);
+    await seed(b.other, connected({ version: 2, lastTripId: null, trips: [] }, secret, "phone-b"));
+    await page.goto(`${BASE}#/`);
+    await b.page.goto(`${BASE}#/`);
+    await tripCard(b.page, "강릉 주말").waitFor({ timeout: SOON });
+    const both = [page, b.page];
+
+    // 일정 시트를 열어 둔 사이 상대가 같은 일정의 메모를 고침 → 내가 제목만 고쳐 저장해도 둘 다 남는다
+    for (const p of both) await goto(p, "#/trip/t-gang");
+    await card(page, "점심").locator(".tl-title").click();
+    const sheet = page.locator("dialog[open]");
+    await sheet.locator("#item-title").fill("점심 먹기");
+    await editItem(b.page, "점심", { memo: "순두부" });
+    await stored(page, "순두부");
+    assert.equal(await sheet.locator("#item-title").inputValue(), "점심 먹기", "열어 둔 시트는 그대로다");
+    await sheet.getByRole("button", { name: "저장" }).click();
+    for (const p of both) await card(p, "점심 먹기").locator(".tl-memo", { hasText: "순두부" }).waitFor({ timeout: SOON });
+
+    // 여행 설정을 연 사이 상대가 일정을 더함
+    await goto(page, "#/trip/t-gang/edit");
+    await page.locator("#trip-name").fill("강릉 봄 여행");
+    await page.locator("#trip-name").evaluate((el) => el.blur()); // 칸을 떠났어도 아직 저장하지 않았다
+    await addItem(b.page, { title: "경포 해변" });
+    await stored(page, "경포 해변");
+    await page.waitForTimeout(600);
+    assert.equal(await page.locator("#trip-name").inputValue(), "강릉 봄 여행", "설정 화면을 다시 그려 적던 이름이 지워졌다");
+    await page.getByRole("button", { name: "저장", exact: true }).click();
+    for (const p of both) {
+      await p.locator("h1", { hasText: "강릉 봄 여행" }).waitFor({ timeout: SOON });
+      await card(p, "경포 해변").waitFor();
+    }
+
+    // 체크리스트에 글자를 치는 중: 치던 글자와 커서가 그대로이고, 칸을 떠나면 상대가 적은 것이 보인다
+    for (const p of both) await goto(p, "#/trip/t-gang/list");
+    const pack = page.locator("#check-text-pack");
+    await pack.click();
+    await pack.pressSequentially("우산 챙");
+    await b.page.locator("#check-text-buy").fill("감자");
+    await b.page.locator("#check-text-buy").press("Enter");
+    await stored(page, "감자");
+    await page.waitForTimeout(800);
+    assert.ok(await hasFocus(pack), "치던 칸에서 커서가 사라졌다");
+    assert.equal(await checkSection(page, "buy").locator(".check-row").count(), 0, "글자를 치는 중에 다시 그렸다");
+    await pack.pressSequentially("기");
+    await pack.evaluate((el) => el.blur());
+    await checkSection(page, "buy").locator(".check-row", { hasText: "감자" }).waitFor({ timeout: 2000 });
+    assert.equal(await pack.inputValue(), "우산 챙기");
+
+    // 카드를 끄는 중: 끌기가 끝난 뒤 둘 다 반영된다
+    for (const p of both) await goto(p, "#/trip/t-gang");
+    await card(page, "커피거리").waitFor();
+    const cdp = await context.newCDPSession(page);
+    const from = await middle(card(page, "커피거리").locator(".tl-title"));
+    const last = await card(page, "경포 해변").boundingBox();
+    await touch(cdp, "touchStart", from);
+    await page.waitForTimeout(600);
+    await page.locator(".drag-ghost").waitFor();
+    await editItem(b.page, "점심 먹기", { memo: "순두부 둘" });
+    await stored(page, "순두부 둘");
+    await page.waitForTimeout(800);
+    assert.equal(await page.locator(".drag-active").count(), 1, "끄는 중에 다시 그렸다");
+    await touchSlide(cdp, page, from, { x: from.x, y: last.y + last.height - 4 });
+    await touch(cdp, "touchEnd");
+    for (const p of both) {
+      await p.waitForFunction(() => [...document.querySelectorAll(".tl-title")].map((el) => el.textContent).join() === "점심 먹기,경포 해변,커피거리",
+        null, { timeout: SOON });
+      await card(p, "점심 먹기").locator(".tl-memo", { hasText: "순두부 둘" }).waitFor();
+    }
+
+    // 누르고 있는 사이: 화면을 그 자리에서 바꾸지 않아서 누른 것이 살아 있다
+    const check = card(page, "점심 먹기").locator(".item-check");
+    const at = await middle(check);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await editItem(b.page, "점심 먹기", { memo: "순두부 셋" });
+    await stored(page, "순두부 셋");
+    await page.waitForTimeout(500);
+    await page.mouse.up();
+    for (const p of both) {
+      await p.waitForFunction(() => document.querySelector("#item-a2 .item-check")?.checked, null, { timeout: SOON });
+      await card(p, "점심 먹기").locator(".tl-memo", { hasText: "순두부 셋" }).waitFor({ timeout: 2000 });
+    }
+
+    // Day 줄을 옆으로 밀어 다른 날을 찾는 중에도 보던 자리로 튀지 않는다
+    const pills = page.locator(".day-pills");
+    const slid = await pills.evaluate((el) => {
+      el.scrollLeft = 200;
+      return el.scrollLeft;
+    });
+    assert.ok(slid > 100, "Day 줄이 옆으로 넘치지 않는다");
+    await editItem(b.page, "경포 해변", { memo: "파라솔" });
+    await card(page, "경포 해변").locator(".tl-memo", { hasText: "파라솔" }).waitFor({ timeout: SOON });
+    assert.equal(await pills.evaluate((el) => el.scrollLeft), slid, "Day 줄이 튀었다");
+
+    // 고치고 바로 다른 앱으로 넘어가도 상대에게 간다. 가려진 동안에는 듣지 않고, 다시 보이면 그 사이 바뀐 것이 온다
+    await editItem(page, "점심 먹기", { memo: "순두부 넷" });
+    await setHidden(page, true);
+    await card(b.page, "점심 먹기").locator(".tl-memo", { hasText: "순두부 넷" }).waitFor({ timeout: SOON });
+    await editItem(b.page, "점심 먹기", { memo: "순두부 다섯" });
+    await page.waitForTimeout(1000);
+    assert.ok(!(await page.evaluate(() => localStorage.getItem("travel-app:v1"))).includes("순두부 다섯"), "가려진 동안에도 듣고 있다");
+    await setHidden(page, false);
+    await card(page, "점심 먹기").locator(".tl-memo", { hasText: "순두부 다섯" }).waitFor({ timeout: SOON });
+
+    // 같은 폰의 두 창(크롬 탭과 홈 화면 앱): 한 창에서 고친 것이 다른 창에 보이고, 서로 덮지 않는다
+    const twin = await context.newPage();
+    await twin.goto(`${BASE}#/trip/t-jeju/edit`);
+    await goto(page, "#/");
+    await twin.locator("#trip-name").fill("제주도"); // 같이 보지 않는 여행: 저장소를 거치지 않고 안다
+    await twin.getByRole("button", { name: "저장", exact: true }).click();
+    await tripCard(page, "제주도").waitFor({ timeout: 2000 });
+    for (const p of [twin, page]) await goto(p, "#/trip/t-gang");
+    await editItem(twin, "경포 해변", { memo: "튜브" });
+    await card(page, "경포 해변").locator(".tl-memo", { hasText: "튜브" }).waitFor({ timeout: 2000 });
+    await editItem(page, "경포 해변", { title: "경포 바다" });
+    for (const p of [twin, b.page]) await card(p, "경포 바다").locator(".tl-memo", { hasText: "튜브" }).waitFor({ timeout: SOON });
+    assert.ok((await storedTrips(page)).some((t) => t.name === "제주도"), "이 창이 다른 창의 고침을 옛것으로 덮었다");
+    await twin.close();
+
+    // [받기]로 같이 보는 여행을 바꿀 때: 다른 폰도 바뀐다고 알린다
+    await goto(page, "#/");
+    const link = await page.evaluate(async () => {
+      const { encodeTrip, transferLink } = await import("./js/transfer.js");
+      const trip = JSON.parse(localStorage.getItem("travel-app:v1")).trips.find((t) => t.id === "t-gang");
+      return transferLink(location.href.split("#")[0], await encodeTrip({ ...trip, name: "강릉 받은 여행" }));
+    });
+    const got = await pasteLink(page, link);
+    assert.equal(await got.sheet.locator(".receive-note").innerText(),
+      "이 폰의 '강릉 봄 여행'을 받은 내용으로 바꿔요. 이 폰에서 고친 내용은 사라져요. 같이 보는 여행이라 다른 폰에서도 바뀌어요.");
+    await got.sheet.getByRole("button", { name: "바꾸기", exact: true }).click();
+    await b.page.locator("h1", { hasText: "강릉 받은 여행" }).waitFor({ timeout: SOON });
+
+    // 백업 가져오기: 같이 보는 여행은 그대로 두고 나머지만 바뀐다
+    await goto(page, "#/backup");
+    await page.getByText("같이 보는 여행은 그대로 둬요").waitFor();
+    const [old, jeju] = syncTrips().trips;
+    const backup = { version: 2, lastTripId: null, trips: [{ ...old, name: "옛날 강릉" }, { ...jeju, id: "t-old", name: "백업한 여행" }] };
+    await page.locator("#import-file").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+    await page.waitForURL(/#\/$/);
+    assert.equal(asked.at(-1), "같이 보는 여행은 그대로 두고, 나머지는 모두 백업 내용으로 바뀌어요. 계속할까요?");
+    await tripCard(page, "백업한 여행").waitFor();
+    assert.deepEqual(await tripNames(page), ["강릉 받은 여행", "백업한 여행"]);
+    await page.waitForTimeout(800);
+    assert.equal(await b.page.locator("h1").innerText(), "강릉 받은 여행");
+
+    // 보고 있던 여행 설정을 상대가 끈 뒤 저장: 고친 여행은 이 폰에만 있는 여행으로 남는다
+    await goto(b.page, "#/trip/t-gang/edit");
+    await b.page.locator("#trip-name").fill("강릉 내 것");
+    await setSharing(page, "t-gang", "이 폰에서만");
+    await b.page.waitForFunction(() => JSON.parse(localStorage.getItem("travel-app:v1")).trips.length === 0, null, { timeout: SOON });
+    await b.page.getByRole("button", { name: "저장", exact: true }).click();
+    await b.page.locator("h1", { hasText: "강릉 내 것" }).waitFor();
+    await goto(b.page, "#/");
+    await tripCard(b.page, "강릉 내 것").waitFor();
+    assert.equal(await b.page.locator(".hero-shared").count(), 0);
+
+    for (const p of both) { // 진짜 저장소에 시험용 방을 남기지 않는다
+      if (p !== page) p.on("dialog", (d) => d.accept());
+      await goto(p, "#/sync");
+      await p.getByRole("button", { name: "연결 끊기", exact: true }).click();
+      await p.locator(".sync-view .receive-steps").waitFor();
+      await p.waitForTimeout(500);
+    }
+    assert.deepEqual(b.errors.filter(notNetwork), [], "상대 폰 페이지 오류");
+    await b.other.close();
+  } finally {
+    store.close();
+  }
+}
+
+/** 연동을 끈 버전(SYNC_URL이 빔): 연결해 둔 폰에서도 여행은 그대로이고 연동 화면만 없다 */
+async function syncTurnedOff(page, context) {
+  await useSync(context, "");
+  const data = connected(syncTrips(), newSecret(), "phone-a", ["t-gang"]);
+  data.sync.trips["t-gang"] = { rev: "phone-a.1.x", base: data.trips[0], from: { "phone-a": "phone-a.1.x" } };
+  await seed(context, data);
+  const outside = [];
+  page.on("request", (r) => !r.url().startsWith(BASE) && !r.url().startsWith("data:") && outside.push(r.url()));
+  await page.goto(`${BASE}#/`);
+  await tripCard(page, "강릉 주말").waitFor();
+  assert.equal(await page.locator(".sync-line, .sync-row, .hero-shared").count(), 0);
+  await goto(page, "#/trip/t-gang/edit");
+  await page.locator("#trip-name").waitFor();
+  assert.equal(await page.locator(".share-field").count(), 0);
+  await goto(page, "#/sync");
+  await page.locator(".list-view").waitFor();
+  await goto(page, `#/j/1.${newSecret()}`);
+  await page.locator(".receive-view .form-error", { hasText: "지금은 '같이 보기'를 쓸 수 없어요." }).waitFor();
+  await goto(page, "#/");
+  const { sheet, error } = await pasteLink(page, joinLinkOf(newSecret()));
+  await error.filter({ hasText: "지금은 '같이 보기'를 쓸 수 없어요." }).waitFor();
+  await sheet.getByRole("button", { name: "취소", exact: true }).click();
+
+  // 이때 지운 여행은 다시 켠 버전에서 되살아나지 않게 적어 둔다. 연결은 그대로 둔다
+  await page.goto(`${BASE}#/trip/t-gang/edit`);
+  await page.getByRole("button", { name: "여행 삭제", exact: true }).click();
+  await page.waitForURL(/#\/$/);
+  const sync = await page.evaluate(() => JSON.parse(localStorage.getItem("travel-app:v1")).sync);
+  assert.deepEqual(sync, { ...data.sync, trips: { "t-gang": { hidden: true } } });
+  assert.deepEqual(outside, [], "다른 주소를 불렀다");
+}
+
 async function mainFlow(page, context, tag) {
   await listAndTripForm(page, tag);
   await schedule(page, tag);
@@ -2348,9 +2991,16 @@ const SCENARIOS = [
   ["오프라인", offlineApp],
   ["저장이 막힌 브라우저", blockedStorage],
   ["저장 실패 알림", saveFailureBanner],
+  ["같이 보기", shareTrips, { fakeMaps: true, network: true }],
+  ["같이 보기: 연결이 안 될 때", joinProblems, { fakeMaps: true, network: true }],
+  ["같이 보기: 하던 일", syncWhileBusy, { fakeMaps: true, network: true }],
+  ["같이 보기: 끈 버전", syncTurnedOff, { fakeMaps: true }],
 ];
 
-async function scenario(browser, deviceName, tag, name, fn, { fakeMaps = false } = {}) {
+// 저장소가 거절하거나(먼저 쓴 폰이 있을 때) 인터넷이 끊기면 브라우저가 남기는 기록. 연동에서는 늘 있는 일이다
+const notNetwork = (message) => !message.startsWith("Failed to load resource");
+
+async function scenario(browser, deviceName, tag, name, fn, { fakeMaps = false, network = false } = {}) {
   const context = await browser.newContext({
     ...devices[deviceName], acceptDownloads: true, ...(fakeMaps && { serviceWorkers: "block" }),
   });
@@ -2360,9 +3010,12 @@ async function scenario(browser, deviceName, tag, name, fn, { fakeMaps = false }
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("dialog", (d) => d.accept());
+  const real = []; // 진짜 저장소를 부른 것. SYNC_DB로 일부러 정했을 때만 부른다
+  if (!process.env.SYNC_DB) context.on("request", (r) => r.url().includes("firebasedatabase.app") && real.push(r.url()));
   try {
     await fn(page, context, tag);
-    assert.deepEqual(errors, [], "페이지 오류");
+    assert.deepEqual(real, [], "진짜 저장소를 불렀다");
+    assert.deepEqual(network ? errors.filter(notNetwork) : errors, [], "페이지 오류");
     console.log(`PASS ${deviceName} · ${name}`);
     return true;
   } catch (e) {
@@ -2375,18 +3028,20 @@ async function scenario(browser, deviceName, tag, name, fn, { fakeMaps = false }
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  // ONLY의 말이 어느 시나리오의 이름 그대로면 그것만, 아니면 그 말이 든 것을 모두 돌린다
+  const wanted = (name) => !ONLY || ONLY.some((part) => (SCENARIOS.some(([full]) => full === part) ? name === part : name.includes(part)));
+  const jobs = SCENARIOS.filter(([name]) => wanted(name))
+    .flatMap(([name, fn, opts]) => DEVICES.map(([deviceName, tag]) => [deviceName, tag, name, fn, opts]));
   let ok = true;
-  try {
-    for (const [deviceName, tag] of DEVICES) {
-      for (const [name, fn, opts] of SCENARIOS) {
-        if (ONLY && !ONLY.some((part) => name.includes(part))) continue;
-        ok = (await scenario(browser, deviceName, tag, name, fn, opts)) && ok;
-      }
+  // 복사한 글(클립보드)은 브라우저 하나가 같이 쓰므로, 동시에 도는 것끼리는 브라우저를 따로 띄운다
+  await Promise.all(Array.from({ length: Math.min(JOBS, jobs.length) }, async () => {
+    const browser = await chromium.launch();
+    try {
+      while (jobs.length) ok = (await scenario(browser, ...jobs.shift())) && ok;
+    } finally {
+      await browser.close();
     }
-  } finally {
-    await browser.close();
-  }
+  }));
   console.log(ok ? "ALL PASS" : "SOME FAILED");
   process.exit(ok ? 0 : 1);
 })();

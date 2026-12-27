@@ -110,6 +110,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   position: absolute; left: 14px; top: 14px; height: 28px; padding: 0 10px; border-radius: 999px;
   display: inline-flex; align-items: center; gap: 4px; background: #fff; color: var(--text); font-size: 12px; font-weight: 800;
 }
+.hero-shared { left: auto; right: 14px; } /* 오른쪽 위: 같이 보기 */
 .hero-body { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 16px 18px 18px; }
 .hero-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .hero-body .trip-name { font-size: 22px; line-height: 28px; font-weight: 800; letter-spacing: -0.01em; }
@@ -284,6 +285,33 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .receive-preview { display: grid; gap: 10px; }
 .receive-preview:empty { display: none; }
 .receive-text { min-height: 84px; word-break: break-all; }
+
+/* ---- 같이 보기(다른 폰과 연동) ---- */
+/* 연결 전: 목록 맨 아래의 줄 */
+.sync-row {
+  display: flex; align-items: center; gap: 10px; min-height: 56px; margin-top: 24px; padding: 0 14px 0 18px;
+  border-radius: 18px; background: var(--card); box-shadow: var(--shadow); font-size: 15px; font-weight: 700;
+}
+.sync-row-text { flex: 1; min-width: 0; }
+.sync-row svg { flex: none; color: var(--muted); }
+/* 연결 뒤: 제목 아래 상태 줄. 연결 화면에서는 같은 줄이 누를 수 없는 글이다 */
+.sync-line, .sync-state { display: flex; align-items: center; gap: 6px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--muted); }
+.sync-line { min-height: var(--tap); margin: 4px 0 -12px; }
+.sync-line svg, .sync-state svg { flex: none; }
+.sync-state { margin: 0; color: var(--text); font-size: 16px; font-weight: 700; }
+.sync-row:focus-visible, .sync-line:focus-visible, .sync-trips a:focus-visible { outline: none; border-radius: 14px; box-shadow: var(--focus); }
+.sync-lead, .sync-none { margin: 0; font-size: 15px; line-height: 22px; }
+.sync-none { color: var(--muted); }
+.sync-trips { list-style: none; margin: 0; padding: 0; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); }
+.sync-trips li + li { border-top: 1px solid var(--line-soft); }
+.sync-trips a { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px 8px 18px; font-weight: 700; }
+.sync-trips .trip-name { flex: 1; min-width: 0; }
+.sync-trips svg { flex: none; color: var(--muted); }
+.sync-view .hint, .delete-choices .hint { margin: -4px 0 0; }
+.share-field .hint { word-break: keep-all; }
+.delete-choices { display: grid; gap: 10px; }
+.delete-choices .hint { text-align: center; margin-bottom: 6px; }
+.btn-secondary.danger { color: var(--danger); }
 .day-heading { font-size: 18px; font-weight: 800; line-height: 24px; margin: 12px 0 8px; }
 .day-heading-date { font-size: 14px; font-weight: 600; color: var(--muted); }
 
