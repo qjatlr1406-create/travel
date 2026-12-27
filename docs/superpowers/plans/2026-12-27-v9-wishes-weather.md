@@ -17,8 +17,8 @@
 
 ## T1. 보내기 빼기, [받기] 옮기기
 **파일:** 지움 `js/share.js`, `js/transfer.js`, `tests/share.test.js`, `tests/transfer.test.js`, `tests/store-receive.test.js`. 고침 `js/app.js`, `js/store.js`(`receiveTrip`), `js/sync/seal.js`(base64url 두 함수), `js/sync/view.js`, `js/ui.js`(안 쓰는 그림), `style.css`, `e2e/smoke.cjs`, `tests/sync-seal.test.js`.
-- [ ] 화면 시험을 먼저 고친다: 날 제목 줄에 [보내기]가 없다, 목록 위에는 [백업]만, `#/sync`에 [받은 링크 넣기](연결 전, 연결했지만 혼자일 때), 옛 여행 링크를 누르거나 붙여 넣으면 안내. '카톡 보내기'·'앱으로 보내기' 시나리오를 지우고 '옛 여행 링크'를 더한다.
-- [ ] 실패를 본다 → 고친다 → 통과를 본다 → 커밋.
+- [x] 화면 시험을 먼저 고친다: 날 제목 줄에 [보내기]가 없다, 목록 위에는 [백업]만, `#/sync`에 [받은 링크 넣기](연결 전, 연결했지만 혼자일 때), 옛 여행 링크를 누르거나 붙여 넣으면 안내. '카톡 보내기'·'앱으로 보내기' 시나리오를 지우고 '옛 여행 링크'를 더한다.
+- [x] 실패를 본다 → 고친다 → 통과를 본다 → 커밋.
 
 ## T2. 가고 싶은 곳: 데이터와 합치기
 **파일:** 새로 `js/items.js`. 고침 `js/store.js`, `js/route.js`, `js/sync/merge.js`, `tests/store-items.test.js`, `tests/store-io.test.js`, `tests/store-pins.test.js`, `tests/route.test.js`, `tests/sync-merge.test.js`, `tests/sync-random.test.js`.
@@ -26,7 +26,7 @@
 - `store.js`: `createTrip`이 `wishes: []`. 일정 함수들이 `WISH`를 받는다. `normalizeTrip`이 `wishes`를 채우고, 틀린 줄과 Day에도 있는 번호를 뺀다. `stalePins`에 가고 싶은 곳.
 - `route.js`: `dayMapView(trip, WISH)`는 `{ route, line: false }`. 장소가 하나도 없는 날의 `fit`과 `searchBias`에 가고 싶은 곳도 넣는다.
 - `merge.js`: `placed`에 가고 싶은 곳, `clamp(WISH)`는 `WISH`, `sameContent`에 가고 싶은 곳. 결과의 `wishes`는 번호로 합친 순서.
-- [ ] 단위 시험(실패) → 고침 → 통과. 무작위 시험에 '가고 싶은 곳에 넣기, 거기서 Day로, Day에서 거기로'를 더하고 씨앗을 더 많이 돌린다. 커밋.
+- [x] 단위 시험(실패) → 고침 → 통과. 무작위 시험에 '가고 싶은 곳에 넣기, 거기서 Day로, Day에서 거기로'를 더하고 씨앗을 더 많이 돌린다. 커밋.
 
 ## T2-1. 국내 여행 없애기 (작업 중에 사용자가 정함)
 **파일:** `js/store.js`(`region`은 늘 `"overseas"`, `mapUrl(place)`, `mapLabel` 없앰), `js/sync/merge.js`, `js/app.js`, `js/sync/view.js`, `js/ui.js`, `style.css`, `README.md`, 시험들.
@@ -34,13 +34,13 @@
 
 ## T3. 가고 싶은 곳: 화면
 **파일:** `js/app.js`, `style.css`, `js/dragSort.js`(필요하면), `e2e/smoke.cjs`.
-- [ ] 화면 시험 '가고 싶은 곳': 칸과 수, [+]로 넣기, 카드의 [날짜]로 옮기기, 일정 시트의 [미정], 끌어서 두 방향, 편집(위·아래·삭제), 지도(점선 없음), 새로 고침 뒤에도 그대로, 좁은 화면(320px), 누르는 칸 44px, 글자 대비.
-- [ ] '같이 보기: 하던 일'에 두 폰이 가고 싶은 곳을 함께 고치는 것을 더한다.
-- [ ] [편집]을 날 제목 줄로 옮긴다. 커밋.
+- [x] 화면 시험 '가고 싶은 곳': 칸과 수, [+]로 넣기, 카드의 [날짜]로 옮기기, 일정 시트의 [미정], 끌어서 두 방향, 편집(위·아래·삭제), 지도(점선 없음), 새로 고침 뒤에도 그대로, 좁은 화면(320px), 누르는 칸 44px, 글자 대비.
+- [x] '같이 보기: 하던 일'에 두 폰이 가고 싶은 곳을 함께 고치는 것을 더한다.
+- [x] [편집]을 날 제목 줄로 옮긴다. 커밋.
 
 ## T4. 지난 체크리스트
-**파일:** `js/store.js`(`checkSources(state, tripId) -> [{ trip, checks }]`, `addChecks(state, tripId, checks) -> state`), `js/app.js`, `style.css`, `tests/store-checklist.test.js`, `e2e/smoke.cjs`.
-- [ ] 단위 시험 → 화면 시험('체크리스트 가져오기') → 고침 → 커밋.
+**파일:** `js/store.js`(`checkSources(state, tripId) -> [{ trip, checks }]`, `missingChecks(trip, checks) -> checks`, `addChecks(state, tripId, checks) -> state`), `js/dates.js`(`formatMonth`), `js/app.js`, `style.css`, `tests/store-checklist.test.js`, `e2e/smoke.cjs`.
+- [x] 단위 시험 → 화면 시험('체크리스트 가져오기') → 고침 → 커밋.
 
 ## T5. 날씨
 **파일:** 새로 `js/weather.js`(주소 만들기, 읽기, 보관, 다시 받기), `js/weatherView.js`(날짜 옆 단추, 시트), `tests/weather.test.js`. 고침 `js/storage.js`(`loadWeather`, `saveWeather`), `js/config.js`(`WEATHER_URL`), `js/ui.js`(날씨 그림), `js/app.js`, `style.css`, `sw.js`, `e2e/smoke.cjs`.

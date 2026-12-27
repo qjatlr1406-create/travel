@@ -103,6 +103,12 @@ export function formatLongDay(date) {
   return `${m}월 ${d}일 (${weekday(date)})`;
 }
 
+/** "2026.9": 이름이 같은 여행을 가려 보는 작은 글자 */
+export function formatMonth(date) {
+  const [y, m] = parts(date);
+  return `${y}.${m}`;
+}
+
 /** 달력 칸: 일요일부터 시작하도록 앞쪽 빈칸(null)과 그달 날짜들. month는 1~12 */
 export function monthCells(y, month) {
   const first = `${y}-${pad(month)}-01`;

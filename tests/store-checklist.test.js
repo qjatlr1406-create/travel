@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   emptyState, createTrip, getTrip, addCheck, toggleCheck, updateCheck, deleteCheck, exportJson, importJson,
-  CHECK_GROUPS, CHECK_GROUP_LABELS,
+  CHECK_GROUPS, CHECK_GROUP_LABELS, checkSources, missingChecks, addChecks,
 } from "../js/store.js";
 
 function setup() {
@@ -121,4 +121,66 @@ test("importJson: a checklist that is not a list becomes empty", () => {
   const data = JSON.parse(exportJson(state));
   data.trips[0].checklist = "살 것";
   assert.deepEqual(getTrip(importJson(JSON.stringify(data)), tripId).checklist, []);
+});
+
+// ---- 지난 여행에서 가져오기 ----
+/** 여행 여러 개: [이름, 떠나는 날, 줄들]. 줄은 "글자"(챙길 것)나 ["글자", 칸] */
+function manyTrips(list) {
+  let state = emptyState();
+  const ids = {};
+  for (const [name, start, lines] of list) {
+    const made = createTrip(state, { name, start, end: start });
+    state = made.state;
+    ids[name] = made.trip.id;
+    for (const line of lines) {
+      const [text, group] = [line].flat();
+      state = addCheck(state, made.trip.id, text, group ?? "pack");
+    }
+  }
+  return { state, ids };
+}
+const shape = (sources) => sources.map(({ trip, checks: lines }) => [trip.name, lines.map((c) => c.text)]);
+
+test("checkSources lists the trips before this one first, the nearest first, then the later ones", () => {
+  const { state, ids } = manyTrips([
+    ["가을", "2027-09-01", ["단풍 지도"]],
+    ["제주", "2026-05-01", ["선크림"]],
+    ["이번", "2027-03-01", []],
+    ["여름", "2027-06-01", ["수영복"]],
+    ["후쿠오카", "2026-12-14", ["여권"]],
+    ["빈 여행", "2026-11-01", []],
+  ]);
+  assert.deepEqual(shape(checkSources(state, ids["이번"])), [
+    ["후쿠오카", ["여권"]], ["제주", ["선크림"]], ["여름", ["수영복"]], ["가을", ["단풍 지도"]]]);
+  assert.deepEqual(checkSources(state, "nope"), []);
+});
+
+test("checkSources leaves out what this trip already has, and lines written twice", () => {
+  const { state, ids } = manyTrips([
+    ["이번", "2027-03-01", [["동전 파스", "etc"], "USB 선"]],
+    ["후쿠오카", "2026-12-14", [["동전파스", "buy"], "usb선", "여권", "여권 ", ["여권", "todo"], "우산"]],
+    ["제주", "2026-05-01", ["USB  선"]],
+  ]);
+  assert.deepEqual(shape(checkSources(state, ids["이번"])), [["후쿠오카", ["여권", "우산"]]]);
+});
+
+test("missingChecks keeps only the lines this trip does not have", () => {
+  const { state, ids } = manyTrips([["이번", "2027-03-01", ["여권"]], ["후쿠오카", "2026-12-14", ["여권", "우산"]]]);
+  const [here, from] = [getTrip(state, ids["이번"]), getTrip(state, ids["후쿠오카"])];
+  assert.deepEqual(missingChecks(here, from.checklist).map((c) => c.text), ["우산"]);
+  assert.deepEqual(missingChecks(from, from.checklist), []);
+});
+
+test("addChecks brings the lines unticked and with new ids, after the ones already there", () => {
+  let { state, ids } = manyTrips([["이번", "2027-03-01", ["충전기"]], ["후쿠오카", "2026-12-14", ["여권", ["동전파스", "buy"], "우산"]]]);
+  const [here, from] = [ids["이번"], ids["후쿠오카"]];
+  for (const c of checks(state, from)) state = toggleCheck(state, from, c.id);
+  const next = addChecks(state, here, checks(state, from).slice(0, 2));
+  assert.deepEqual(checks(next, here).map((c) => [c.text, c.group, c.done]), [
+    ["충전기", "pack", false], ["여권", "pack", false], ["동전파스", "buy", false]]);
+  const all = [...checks(next, here), ...checks(next, from)].map((c) => c.id);
+  assert.equal(new Set(all).size, all.length, "옛 줄과 번호가 같다");
+  assert.deepEqual(checks(next, from), checks(state, from), "가져온 여행의 목록은 그대로다");
+  assert.deepEqual(texts(state, here), ["충전기"], "받은 상태는 그대로");
+  assert.equal(addChecks(state, here, []), state);
 });

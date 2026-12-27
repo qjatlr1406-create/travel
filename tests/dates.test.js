@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   todayStr, tripDates, formatDayLabel, formatRange, formatRangeDot, formatDayDot,
-  formatShortDay, formatPeriod, nightsLabel, tripCountdown, formatLongDay, formatPillDay, monthCells, nextRange, dayTo,
+  formatShortDay, formatPeriod, nightsLabel, tripCountdown, formatLongDay, formatPillDay, formatMonth, monthCells, nextRange, dayTo,
 } from "../js/dates.js";
 
 test("todayStr uses local (Seoul) date, not UTC, early in the morning", () => {
@@ -147,4 +147,9 @@ test("dayTo adds 로 after a vowel or ㄹ and 으로 after other final consonant
   assert.equal(dayTo(10), "Day 10으로"); // 십
   assert.equal(dayTo(11), "Day 11로"); // 십일
   assert.equal(dayTo(13), "Day 13으로"); // 십삼
+});
+
+test("formatMonth is the year and the month without a leading zero", () => {
+  assert.equal(formatMonth("2026-09-28"), "2026.9");
+  assert.equal(formatMonth("2026-12-01"), "2026.12");
 });

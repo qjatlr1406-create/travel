@@ -649,8 +649,10 @@ button.map-btn { margin-right: 4px; border: 0; background: none; font: inherit; 
 .when-right { display: flex; align-items: center; gap: 4px; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .when-value.is-none { color: var(--muted); font-size: 16px; font-weight: 600; }
 
+/* 시트 제목 아래 가운데 한 줄(무엇을 고르는 시트인지) */
+.sheet-sub { margin: -6px 0 0; text-align: center; font-size: 15px; color: var(--muted); overflow-wrap: anywhere; }
+
 /* ---- 가고 싶은 곳의 '날짜 정하기' 시트: Day마다 한 줄 ---- */
-.date-for { margin: -6px 0 0; text-align: center; font-size: 15px; color: var(--muted); overflow-wrap: anywhere; }
 .date-list { display: grid; gap: 8px; }
 .date-row {
   display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 16px; border: 0; border-radius: 16px;
@@ -688,7 +690,7 @@ button.map-btn { margin-right: 4px; border: 0; background: none; font: inherit; 
 .cal-day.is-start, .cal-day.is-end { background: var(--primary); color: #fff; font-weight: 800; box-shadow: none; }
 .cal-day:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 /* 아직 못 누르는 [완료]: 모래색 바탕에 흐린 글자(5.2:1) */
-.range-sheet .btn-primary:disabled { background: var(--soft); color: var(--muted); cursor: default; opacity: 1; }
+.range-sheet .btn-primary:disabled, .bring-sheet .btn-primary:disabled { background: var(--soft); color: var(--muted); cursor: default; opacity: 1; }
 
 /* ---- 시간 바퀴 ---- */
 .time-sheet .sheet-body { padding-top: 14px; padding-bottom: 24px; }
@@ -761,6 +763,35 @@ button.map-btn { margin-right: 4px; border: 0; background: none; font: inherit; 
   background: #F1E8DA; color: #2B2A28; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer;
 }
 .check-add-btn:focus-visible { outline: 2px solid #2B2A28; outline-offset: 2px; }
+
+/* 지난 여행에서 가져오기: 단추와 시트(여행 칩, 칸마다 나눈 줄) */
+.bring-btn { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; }
+.bring-sheet .sheet-title { padding: 0 24px; }
+.bring-sheet .btn-primary { flex: 1.6; padding: 0 12px; white-space: nowrap; }
+.trip-chips {
+  display: flex; gap: 8px; margin: 0 -20px; padding: 2px 20px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+}
+.trip-chips::-webkit-scrollbar { display: none; }
+.trip-chip { position: relative; flex: none; }
+.trip-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.trip-chip-face {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px; max-width: 200px; padding: 0 16px;
+  border-radius: 18px; background: var(--field); cursor: pointer;
+}
+.trip-chip-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 19px; font-weight: 800; }
+.trip-chip-date { font-size: 12px; line-height: 15px; color: var(--muted); }
+.trip-chip input:checked + .trip-chip-face { background: var(--primary); color: #fff; }
+.trip-chip input:checked + .trip-chip-face .trip-chip-date { color: #fff; }
+.trip-chip input:focus-visible + .trip-chip-face { outline: 2px solid var(--primary); outline-offset: 2px; }
+.bring-list { display: grid; gap: 16px; }
+.bring-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+.bring-group legend { padding: 0 0 6px; font-size: 14px; font-weight: 800; color: var(--label); }
+.bring-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 14px; background: var(--field); cursor: pointer; }
+.bring-row + .bring-row { border-top: 1px solid #E8DDCC; }
+.bring-group legend + .bring-row { border-radius: 14px 14px 0 0; }
+.bring-row:last-child { border-radius: 0 0 14px 14px; }
+.bring-group legend + .bring-row:last-child { border-radius: 14px; }
+.bring-row span { flex: 1; min-width: 0; font-size: 16px; overflow-wrap: anywhere; }
 
 /* ---- 백업 ---- */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

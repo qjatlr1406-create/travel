@@ -1549,6 +1549,128 @@ async function checklist(page, context, tag) {
   await page.locator(".trip-card", { hasText: "후쿠오카 여행" }).waitFor();
 }
 
+// ---- 지난 여행의 체크리스트 가져오기 ----
+/** 새 여행 하나와, 체크리스트가 든 지난 여행 둘·나중 여행 하나·빈 여행 하나 */
+function bringTrips() {
+  let n = 0;
+  const lines = (list) => list.map(([text, group, done = true]) => ({ id: `c${++n}`, text, group, done }));
+  const trip = (id, name, start, checklist) =>
+    ({ id, name, start, end: start, region: "overseas", dest: null, days: {}, wishes: [], checklist: lines(checklist) });
+  return {
+    version: 2, lastTripId: null,
+    trips: [
+      trip("t-now", "오사카 여행", "2027-03-01", []),
+      trip("t-spring", "봄 여행", "2027-05-01", [["돗자리", "pack"]]),
+      trip("t-jeju", "제주 여행", "2026-05-01", [["선크림", "pack"], ["여 권", "pack"], ["감귤 초콜릿", "buy"]]),
+      trip("t-fuk", "후쿠오카 여행", "2026-12-14", [["여권", "pack"], ["동전파스", "buy"], ["충전기", "pack", false], ["환전", "todo"],
+        ["우산", "pack"], ["<b>굵게</b>", "etc"], [LONG_MEMO, "etc"]]),
+      trip("t-empty", "빈 여행", "2026-11-01", []),
+    ],
+  };
+}
+
+async function bringChecks(page, context, tag) {
+  await seed(context, bringTrips());
+  await page.goto(new URL("#/trip/t-now/list", BASE).href);
+  const bring = page.getByRole("button", { name: "지난 여행에서 가져오기", exact: true });
+  const sheet = page.locator("dialog[open]");
+  const chip = (name) => sheet.locator(".trip-chip", { hasText: name });
+  const line = (text) => sheet.getByRole("checkbox", { name: text, exact: true });
+  const ticked = () => sheet.locator(".bring-row:has(input:checked)").allInnerTexts();
+  const go = () => sheet.locator("button[type=submit]");
+  const shown = () => sheet.locator(".bring-group").evaluateAll((els) => els.map((el) =>
+    [el.querySelector("legend").textContent, ...[...el.querySelectorAll(".bring-row")].map((r) => r.textContent)]));
+
+  // 목록이 비었으면 단추가 맨 위에 있다
+  await bring.waitFor();
+  const top = async (loc) => (await loc.boundingBox()).y;
+  assert.ok(await top(bring) < await top(page.locator(".check-group").first()), "빈 목록인데 단추가 맨 위가 아니다");
+  await assertTapTargets(page, ".checklist-view button, .checklist-view a");
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-bring-button.png`) });
+
+  // 지난 여행부터 가까운 순. 칸마다 나눠 보이고 '챙길 것'만 미리 골라져 있다
+  await bring.click();
+  await sheet.locator(".sheet-title", { hasText: "지난 여행에서 가져오기" }).waitFor();
+  assert.deepEqual(await sheet.locator(".trip-chip").evaluateAll((els) => els.map((el) => [...el.querySelectorAll("span span")].map((c) => c.textContent))),
+    [["후쿠오카 여행", "2026.12"], ["제주 여행", "2026.5"], ["봄 여행", "2027.5"]]);
+  assert.ok(await chip("후쿠오카").locator("input").isChecked());
+  assert.deepEqual(await shown(), [["챙길 것", "여권", "충전기", "우산"], ["살 것", "동전파스"], ["할 일", "환전"], ["기타", "<b>굵게</b>", LONG_MEMO]]);
+  assert.equal(await sheet.locator(".bring-row b").count(), 0, "적은 글자가 HTML로 그려짐");
+  assert.deepEqual(await ticked(), ["여권", "충전기", "우산"]);
+  assert.equal(await go().innerText(), "3개 가져오기");
+  await assertTapTargets(page, "dialog[open] button, dialog[open] .trip-chip, dialog[open] .bring-row");
+  await assertNoDoubleTapZoom(page, "dialog[open] button, dialog[open] label, dialog[open] input");
+  assert.ok(await assertTextContrast(page, "dialog[open], dialog[open] *") >= 10);
+  assert.ok(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth), "시트가 옆으로 넘침");
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-bring.png`) });
+
+  // 고른 것은 여행마다 따로 기억한다. 하나도 고르지 않으면 누를 수 없다
+  await line("우산").uncheck();
+  await line("동전파스").check();
+  assert.equal(await go().innerText(), "3개 가져오기");
+  await chip("제주").click();
+  assert.deepEqual(await shown(), [["챙길 것", "선크림", "여 권"], ["살 것", "감귤 초콜릿"]]);
+  assert.equal(await go().innerText(), "2개 가져오기");
+  for (const text of ["선크림", "여 권"]) await line(text).uncheck();
+  assert.ok(await go().isDisabled());
+  await chip("후쿠오카").click();
+  assert.deepEqual(await ticked(), ["여권", "충전기", "동전파스"]);
+
+  // [취소]하면 그대로다
+  await sheet.getByRole("button", { name: "취소" }).click();
+  await sheet.waitFor({ state: "detached" });
+  assert.equal(await page.locator(".check-row").count(), 0);
+
+  // 가져온 줄은 같은 칸에, 체크가 풀린 채 들어온다. 적다 만 글자는 그대로다
+  await page.locator("#check-text-todo").fill("숙소 예약");
+  await bring.click();
+  await line("우산").uncheck();
+  await line("동전파스").check();
+  await go().click();
+  await sheet.waitFor({ state: "detached" });
+  await page.locator(".toast[role=status]", { hasText: "3개를 가져왔어요" }).waitFor();
+  assert.deepEqual(await sectionTexts(page, "pack"), ["여권", "충전기"]);
+  assert.deepEqual(await sectionTexts(page, "buy"), ["동전파스"]);
+  assert.equal(await page.locator(".check-row input:checked").count(), 0, "가져온 줄이 체크돼 있다");
+  assert.equal(await page.locator("#check-text-todo").inputValue(), "숙소 예약");
+  assert.ok(await top(bring) > await top(page.locator(".check-group").last()), "목록이 있는데 단추가 맨 아래가 아니다");
+  await bring.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-bring-after.png`) });
+
+  // 이미 있는 줄은 띄어쓰기가 달라도 다시 보이지 않는다. 다 가져와서 남은 여행이 하나면 여행 이름만 보인다
+  await bring.click();
+  assert.deepEqual(await shown(), [["챙길 것", "우산"], ["할 일", "환전"], ["기타", "<b>굵게</b>", LONG_MEMO]]);
+  await chip("제주").click();
+  assert.deepEqual(await shown(), [["챙길 것", "선크림"], ["살 것", "감귤 초콜릿"]]);
+  await chip("봄 여행").click();
+  await go().click();
+  for (const [name, more] of [["후쿠오카", ["환전", "<b>굵게</b>", LONG_MEMO]], ["제주", ["감귤 초콜릿"]]]) {
+    await sheet.waitFor({ state: "detached" });
+    await bring.click();
+    if (name === "제주") {
+      assert.equal(await sheet.locator(".trip-chip").count(), 0);
+      assert.equal(await sheet.locator(".sheet-sub").innerText(), "제주 여행 · 2026.5");
+    } else await chip(name).click();
+    for (const text of more) await line(text).check();
+    await go().click();
+  }
+  await sheet.waitFor({ state: "detached" });
+  assert.equal(await bring.count(), 0, "가져올 것이 없는데 단추가 있다");
+  assert.deepEqual(await sectionTexts(page, "pack"), ["여권", "충전기", "돗자리", "우산", "선크림"]);
+
+  // 새로 고쳐도 그대로이고, 가져온 여행의 체크리스트는 바뀌지 않는다
+  await page.reload();
+  await checkSection(page, "pack").locator(".check-row").first().waitFor();
+  const trips = await storedTrips(page);
+  const before = bringTrips().trips;
+  for (const id of ["t-spring", "t-jeju", "t-fuk"]) {
+    assert.deepEqual(trips.find((t) => t.id === id).checklist, before.find((t) => t.id === id).checklist);
+  }
+  const now = trips.find((t) => t.id === "t-now").checklist;
+  assert.equal(now.length, 10);
+  assert.ok(now.every((c) => !c.done && !/^c\d+$/.test(c.id)), "체크나 번호까지 가져왔다");
+}
+
 // ---- 지도 판 (가짜 지도) ----
 const FUKUOKA_CITY ={ placeId: "ChIJfukuoka", name: "후쿠오카시", lat: 33.5902, lng: 130.4017 };
 
@@ -2905,6 +3027,54 @@ async function syncWishes(page, context, tag) {
   }
 }
 
+/** 둘이 함께 지난 체크리스트를 가져와도 같은 줄이 두 번 들어가지 않는다 */
+async function syncBring(page, context, tag) {
+  const store = await syncStore();
+  try {
+    const secret = newSecret();
+    // 제주 여행은 같이 보지 않지만, 두 폰에 저마다 같은 체크리스트가 있다
+    const data = (phone) => {
+      const trips = syncTrips().trips.filter((t) => t.id !== "t-secret" && (phone === "a" || t.id !== "t-gang"));
+      const jeju = trips.find((t) => t.id === "t-jeju");
+      jeju.checklist = ["여권", "충전기", "우산"].map((text, i) => ({ id: `${phone}${i}`, text, done: false, group: "pack" }));
+      return { version: 2, lastTripId: null, trips };
+    };
+    await useSync(context, store.url);
+    await seed(context, connected(data("a"), secret, "phone-a", ["t-gang"]));
+    const b = await otherPhone(context, tag);
+    await useSync(b.other, store.url);
+    await seed(b.other, connected(data("b"), secret, "phone-b"));
+    await page.goto(`${BASE}#/`);
+    await b.page.goto(`${BASE}#/`);
+    await tripCard(b.page, "강릉 주말").waitFor({ timeout: SOON });
+    const both = [page, b.page];
+    const bring = (p) => p.getByRole("button", { name: "지난 여행에서 가져오기", exact: true });
+    const go = (p) => p.locator("dialog[open] button[type=submit]");
+
+    // 둘 다 시트를 열어 둔 채, 내가 둘을 가져온다 → 상대가 셋을 가져오면 없는 하나만 들어간다
+    for (const p of both) {
+      await goto(p, "#/trip/t-gang/list");
+      await bring(p).click();
+    }
+    await page.locator("dialog[open]").getByRole("checkbox", { name: "우산" }).uncheck();
+    await go(page).click();
+    await b.page.waitForFunction(() => {
+      const trip = JSON.parse(localStorage.getItem("travel-app:v2")).trips.find((t) => t.id === "t-gang");
+      return trip.checklist.length === 2;
+    }, null, { timeout: SOON });
+    assert.equal(await go(b.page).innerText(), "3개 가져오기", "열어 둔 시트는 그대로다");
+    await go(b.page).click();
+    await b.page.locator(".toast", { hasText: "1개를 가져왔어요" }).waitFor();
+    for (const p of both) {
+      await checkSection(p, "pack").locator(".check-row").nth(2).waitFor({ timeout: SOON });
+      assert.deepEqual(await sectionTexts(p, "pack"), ["여권", "충전기", "우산"]);
+      assert.equal(await bring(p).count(), 0);
+    }
+  } finally {
+    await store.close();
+  }
+}
+
 /** 다른 폰이 고친 것이 와도 이 폰에서 하던 일은 그대로다 */
 async function syncWhileBusy(page, context, tag) {
   const store = await syncStore();
@@ -3218,6 +3388,7 @@ const SCENARIOS = [
   ["다른 날로 옮기기", moveToDay, { fakeMaps: true }],
   ["꾹 눌러 옮기기", longPressDrag, { fakeMaps: true }],
   ["체크리스트", checklist, { fakeMaps: true }],
+  ["체크리스트 가져오기", bringChecks, { fakeMaps: true }],
   ["지도", mapPanel, { fakeMaps: true }],
   ["지도가 없을 때", mapFallbacks, { fakeMaps: true }],
   ["장소 검색", placeSearchFlow, { fakeMaps: true }],
@@ -3229,6 +3400,7 @@ const SCENARIOS = [
   ["같이 보기: 링크 보내기", sendLink, { fakeMaps: true, network: true }],
   ["같이 보기: 연결이 안 될 때", joinProblems, { fakeMaps: true, network: true }],
   ["같이 보기: 가고 싶은 곳", syncWishes, { fakeMaps: true, network: true }],
+  ["같이 보기: 체크리스트 가져오기", syncBring, { fakeMaps: true }],
   ["같이 보기: 하던 일", syncWhileBusy, { fakeMaps: true, network: true }],
   ["같이 보기: 끈 버전", syncTurnedOff, { fakeMaps: true }],
 ];

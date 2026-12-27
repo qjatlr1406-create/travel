@@ -1,13 +1,13 @@
 // 화면 그리기와 이벤트. 데이터 계산은 store.js, 저장은 storage.js가 맡는다.
 import {
-  todayStr, formatDayLabel, formatDayDot, formatPeriod, nightsLabel, tripCountdown, formatLongDay, formatPillDay, dayTo,
+  todayStr, formatDayLabel, formatDayDot, formatPeriod, nightsLabel, tripCountdown, formatLongDay, formatPillDay, formatMonth, dayTo,
 } from "./dates.js";
 import {
   getTrip, validateTrip, createTrip, updateTrip, daysLostByPeriodChange,
   setLastTrip, sortTrips, defaultDay,
   addItem, updateItem, deleteItem, moveItem, moveItemToDay, reorderItem, toggleDone, setNotice, mapUrl,
   exportJson, importJson, backupFileName, stalePins, setPin, setDest,
-  addCheck, toggleCheck, updateCheck, deleteCheck, CHECK_GROUPS, CHECK_GROUP_LABELS,
+  addCheck, toggleCheck, updateCheck, deleteCheck, checkSources, missingChecks, addChecks, CHECK_GROUPS, CHECK_GROUP_LABELS,
 } from "./store.js";
 import { WISH, itemsOn, allItems } from "./items.js";
 import { load, save, reload, openStorage } from "./storage.js";
@@ -542,7 +542,7 @@ function dateSheet(trip, item) {
     toast(movedText(trip, date));
   };
   dialog = openSheet("날짜 정하기", [
-    h("p", { class: "date-for" }, item.title),
+    h("p", { class: "sheet-sub" }, item.title),
     h("div", { class: "date-list" }, Object.keys(trip.days).sort().map((date, i) => {
       const count = trip.days[date].items.length;
       return h("button", { class: "date-row", type: "button", onClick: () => pick(date) },
@@ -1397,13 +1397,78 @@ function checkGroupSection(trip, group, checks) {
 function checklistView(trip, route) {
   const checks = trip.checklist ?? [];
   const day = itemsOn(trip, route.day) ? `?day=${route.day}` : "";
+  // 가져올 것이 있을 때만. 아직 비었으면 맨 위에서 권하고, 적은 것이 있으면 맨 아래에 둔다
+  const bring = checkSources(state, trip.id).length > 0 && h("button", {
+    class: "btn btn-secondary bring-btn", type: "button", onClick: () => bringSheet(trip),
+  }, icon("checklist", 20), "지난 여행에서 가져오기");
   return h("section", { class: "view checklist-view" },
     h("header", { class: "topbar" },
       h("a", { class: "icon-btn back-btn", href: `#/trip/${trip.id}${day}`, "aria-label": "일정으로" }, icon("back", 24)),
       h("div", { class: "trip-title" },
         h("h1", {}, "체크리스트"),
         h("div", { class: "trip-dates" }, trip.name))),
-    CHECK_GROUPS.map((group) => checkGroupSection(trip, group, checks.filter((c) => c.group === group))));
+    !checks.length && bring,
+    CHECK_GROUPS.map((group) => checkGroupSection(trip, group, checks.filter((c) => c.group === group))),
+    checks.length > 0 && bring);
+}
+
+/** [지난 여행에서 가져오기]: 여행을 고르고 가져올 줄을 체크한다. '챙길 것'은 미리 체크해 둔다 */
+function bringSheet(trip) {
+  const sources = checkSources(state, trip.id);
+  let from = sources[0];
+  if (!from) return;
+  // 고른 줄은 여행마다 따로 기억한다(다른 여행을 봤다가 돌아와도 그대로)
+  const picked = new Map(sources.map((source) => [source, new Set(source.checks.filter((c) => c.group === "pack"))]));
+  let dialog;
+  const onBring = (e) => {
+    e.preventDefault();
+    // 시트를 열어 둔 사이 다른 폰에서 먼저 가져왔으면 그 줄은 빼고, 그 뒤에 붙인다
+    const now = getTrip(state, trip.id) ?? trip;
+    const lines = missingChecks(now, from.checks.filter((c) => picked.get(from).has(c)));
+    dialog.close();
+    commit(edited(now, (s) => addChecks(s, trip.id, lines)));
+    toast(lines.length ? `${lines.length}개를 가져왔어요` : "이미 다 있어요");
+  };
+  const button = h("button", { class: "btn btn-primary", type: "submit", onClick: onBring });
+  const showCount = () => {
+    const count = picked.get(from).size;
+    button.textContent = count ? `${count}개 가져오기` : "가져오기";
+    button.disabled = !count;
+  };
+  const row = (check) => h("label", { class: "bring-row" },
+    h("input", {
+      class: "check-box", type: "checkbox", checked: picked.get(from).has(check),
+      onChange: (e) => {
+        if (e.target.checked) picked.get(from).add(check);
+        else picked.get(from).delete(check);
+        showCount();
+      },
+    }),
+    h("span", {}, check.text));
+  const list = h("div", { class: "bring-list" });
+  const show = (source) => {
+    from = source;
+    list.replaceChildren(...CHECK_GROUPS.flatMap((group) => {
+      const checks = from.checks.filter((c) => c.group === group);
+      return checks.length ? [h("fieldset", { class: "bring-group" }, h("legend", {}, CHECK_GROUP_LABELS[group]), checks.map(row))] : [];
+    }));
+    showCount();
+  };
+  const chip = (source) => h("label", { class: "trip-chip" },
+    h("input", { type: "radio", name: "bring-trip", checked: source === from, onChange: () => show(source) }),
+    h("span", { class: "trip-chip-face" },
+      h("span", { class: "trip-chip-name" }, source.trip.name),
+      h("span", { class: "trip-chip-date" }, formatMonth(source.trip.start))));
+  show(from);
+  dialog = openSheet("지난 여행에서 가져오기", [
+    sources.length > 1
+      ? h("div", { class: "trip-chips", role: "radiogroup", "aria-label": "여행" }, sources.map(chip))
+      : h("p", { class: "sheet-sub" }, `${from.trip.name} · ${formatMonth(from.trip.start)}`),
+    list,
+  ], [
+    h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),
+    button,
+  ], { className: "bring-sheet" });
 }
 
 function checkSheet(trip, check) {

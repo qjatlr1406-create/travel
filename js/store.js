@@ -224,6 +224,41 @@ export function deleteCheck(state, tripId, checkId) {
   });
 }
 
+// ---- 지난 여행의 체크리스트 가져오기 ----
+/** 같은 줄인지: 띄어쓰기와 대소문자만 다르면 같다("동전 파스"와 "동전파스") */
+const lineKey = (text) => text.replace(/\s+/g, "").toLowerCase();
+
+/** checks 가운데 이 여행에 아직 없는 줄(같은 줄은 하나만) */
+export function missingChecks(trip, checks) {
+  const seen = new Set((trip.checklist ?? []).map((c) => lineKey(c.text)));
+  return checks.filter((c) => {
+    const key = lineKey(c.text);
+    return !seen.has(key) && seen.add(key);
+  });
+}
+
+/** 가져올 줄이 있는 다른 여행들 [{ trip, checks }]. 이 여행보다 먼저 떠난 것부터 가까운 순, 그다음 나중에 떠나는 것 */
+export function checkSources(state, tripId) {
+  const here = getTrip(state, tripId);
+  if (!here) return [];
+  const before = (trip) => trip.start <= here.start;
+  return state.trips
+    .filter((trip) => trip.id !== tripId)
+    .sort((a, b) => {
+      if (before(a) !== before(b)) return before(a) ? -1 : 1;
+      return before(a) ? b.start.localeCompare(a.start) : a.start.localeCompare(b.start);
+    })
+    .map((trip) => ({ trip, checks: missingChecks(here, trip.checklist ?? []) }))
+    .filter(({ checks }) => checks.length > 0);
+}
+
+/** 다른 여행의 줄을 이 여행에 새 줄로 붙인다(체크는 풀린 채, 같은 칸의 맨 끝) */
+export function addChecks(state, tripId, checks) {
+  if (!checks.length) return state;
+  return withChecklist(state, tripId, (list) =>
+    list.push(...checks.map((c) => ({ id: newId(), text: c.text, done: false, group: checkGroup(c.group) }))));
+}
+
 export function setDest(state, tripId, dest) {
   const next = clone(state);
   const trip = getTrip(next, tripId);
