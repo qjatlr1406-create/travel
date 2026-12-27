@@ -64,6 +64,15 @@ function commit(next) {
  */
 const edited = (shown, change) => overlay(state, shown, getTrip(change({ trips: [shown] }), shown.id));
 
+/** 일정이나 체크리스트 줄(id)을 지운다. 보고 있는 사이 다른 폰이 고친 것이면 지우지 않고 까닭을 알린다 */
+function removeLine(shown, id, change) {
+  if (!getTrip(state, shown.id)) return; // 그 사이 여행이 없어졌다. 고친 것으로 넣으면 여행이 되살아난다
+  commit(edited(shown, change));
+  const { days, checklist } = getTrip(state, shown.id);
+  const left = [...Object.values(days).flatMap((d) => d.items), ...checklist].some((line) => line.id === id);
+  if (left) toast("다른 폰에서 방금 고쳐서 지우지 않았어요");
+}
+
 // 같이 보기를 쓸 수 있는지: 저장소 주소가 있고(비우면 이 기능만 꺼진다), 브라우저가 암호와 실시간 받기를 할 줄 안다
 const syncOn = Boolean(SYNC_URL && globalThis.crypto?.subtle && globalThis.EventSource);
 const sharedNow = (tripId) => syncOn && isShared(state, tripId);
@@ -484,7 +493,7 @@ function timelineItem(trip, date, item, { n, index, count, mapReady }) {
       h("button", {
         class: "icon-btn small danger", type: "button", "aria-label": "삭제",
         onClick: () => {
-          if (confirm(`'${item.title}' 일정을 지울까요?`)) commit(edited(trip, (s) => deleteItem(s, trip.id, date, item.id)));
+          if (confirm(`'${item.title}' 일정을 지울까요?`)) removeLine(trip, item.id, (s) => deleteItem(s, trip.id, date, item.id));
         },
       }, icon("trash", 18)))
     : [
@@ -1015,7 +1024,7 @@ function itemSheet(trip, date, item) {
   const remove = () => {
     if (!confirm(`'${item.title}' 일정을 지울까요?`)) return;
     dialog.close();
-    commit(edited(trip, (s) => deleteItem(s, trip.id, date, item.id)));
+    removeLine(trip, item.id, (s) => deleteItem(s, trip.id, date, item.id));
   };
 
   dialog = openSheet(item ? "일정 수정" : "일정 추가", body, [
@@ -1448,7 +1457,9 @@ function joinView() {
   const parts = () => {
     if (joinProblem(join)) return [problem];
     if (!inAppWindow()) {
-      return [joinCard(), ...takeToApp("루트온 앱에서 연결하려면", joinLink(appBase(), join.secret), "[붙여넣기]를 누른 뒤 [연결하기]를 누르세요.")];
+      // 받는 사람의 앱이 아직 v7이면 연결 링크를 몰라서 [받기]가 '링크를 찾지 못했어요'라고 한다
+      return [joinCard(), ...takeToApp("루트온 앱에서 연결하려면", joinLink(appBase(), join.secret),
+        "[붙여넣기]를 누른 뒤 [연결하기]를 누르세요. 링크를 찾지 못했다고 나오면 루트온을 완전히 닫았다가 다시 열어 주세요.")];
     }
     const button = h("button", {
       class: "btn btn-primary", type: "button",
@@ -1542,7 +1553,7 @@ function checkSheet(trip, check) {
   const remove = () => {
     if (!confirm(`'${check.text}'을(를) 지울까요?`)) return;
     dialog.close();
-    commit(edited(trip, (s) => deleteCheck(s, trip.id, check.id)));
+    removeLine(trip, check.id, (s) => deleteCheck(s, trip.id, check.id));
   };
   dialog = openSheet("체크리스트 고치기", [
     h("label", { class: "field" }, "내용", h("input", { id: "check-edit", type: "text", value: check.text, autocomplete: "off" })),

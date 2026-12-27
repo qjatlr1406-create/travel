@@ -55,7 +55,7 @@ export const introParts = (onSend) => [
     h("li", {}, "상대가 루트온 [받기]에 링크를 붙여 넣으면 연결돼요."),
     h("li", {}, "여행 설정에서 [같이 보기]를 켠 여행만 상대 폰에도 보여요.")),
   sendButton(onSend, "btn-primary"),
-  h("p", { class: "hint" }, "링크가 있으면 같이 보는 여행을 볼 수 있어요. 같이 볼 사람에게만 보내세요."),
+  h("p", { class: "hint" }, "링크가 있으면 누구나 같이 보는 여행을 보고 고칠 수 있어요. 같이 볼 사람에게만 보내세요."),
 ];
 
 export const connectedParts = ({ now, trips, onSend, onLeave }) => [

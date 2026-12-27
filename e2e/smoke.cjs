@@ -2375,6 +2375,7 @@ const syncLine = (page, text) => page.locator(".sync-line", { hasText: text });
 const tripCard = (page, name) => page.locator(".trip-card", { hasText: name });
 /** 주소만 바꾼다(앱을 새로 열지 않는다) */
 const goto = (page, hash) => page.evaluate((to) => { location.hash = to; }, hash);
+const KEPT_NEWER = "다른 폰에서 방금 고쳐서 지우지 않았어요";
 /** 이 폰에 저장된 내용에 그 글자가 들어올 때까지 */
 const stored = (page, text) => page.waitForFunction((t) => localStorage.getItem("travel-app:v2")?.includes(t), text, { timeout: SOON });
 /** 이 페이지가 띄우는 묻는 창의 글을 모은다. accept면 [확인]도 누른다 */
@@ -2459,7 +2460,7 @@ async function shareTrips(page, context, tag) {
       "상대가 루트온 [받기]에 링크를 붙여 넣으면 연결돼요.",
       "여행 설정에서 [같이 보기]를 켠 여행만 상대 폰에도 보여요.",
     ]);
-    await screen.getByText("링크가 있으면 같이 보는 여행을 볼 수 있어요. 같이 볼 사람에게만 보내세요.").waitFor();
+    await screen.getByText("링크가 있으면 누구나 같이 보는 여행을 보고 고칠 수 있어요. 같이 볼 사람에게만 보내세요.").waitFor();
     await assertTapTargets(page, ".sync-view a, .sync-view button");
     await page.screenshot({ path: path.join(SHOTS, `${tag}-sync-intro.png`) });
     if (store.state) assert.equal(store.state.requests, 0, "연결하지 않은 폰이 저장소를 불렀다");
@@ -2490,7 +2491,7 @@ async function shareTrips(page, context, tag) {
     assert.deepEqual(await guide.locator(".receive-steps li").allInnerTexts(), [
       "아래 [복사]를 누르세요.",
       "루트온 앱을 열고 '내 여행' 화면의 [받기]를 누르세요. 여행이 열려 있으면 왼쪽 위 <를 먼저 눌러요.",
-      "[붙여넣기]를 누른 뒤 [연결하기]를 누르세요.",
+      "[붙여넣기]를 누른 뒤 [연결하기]를 누르세요. 링크를 찾지 못했다고 나오면 루트온을 완전히 닫았다가 다시 열어 주세요.",
     ]);
     assert.equal(await guide.getByRole("button", { name: "연결하기" }).count(), 0, "홈 화면 앱이 아닌 곳에서는 연결하지 않는다");
     await b.page.screenshot({ path: path.join(SHOTS, `${tag}-sync-link.png`) });
@@ -2802,9 +2803,12 @@ async function syncWhileBusy(page, context, tag) {
       }
       await sheet.getByRole("button", { name: "삭제", exact: true }).click();
       await sheet.waitFor({ state: "detached" });
+      if (memo) await page.locator(".toast", { hasText: KEPT_NEWER }).waitFor();
+      else assert.equal(await page.locator(".toast", { hasText: KEPT_NEWER }).count(), 0, "지웠는데 안 지웠다고 알린다");
       await page.waitForTimeout(800);
       for (const p of both) assert.equal(await card(p, "횟집").count(), left, memo ? "상대가 방금 적은 메모까지 지웠다" : "다시 지웠는데 남아 있다");
       if (memo) await card(page, "횟집").locator(".tl-memo", { hasText: memo }).waitFor();
+      await page.locator(".toast").waitFor({ state: "detached" });
     }
 
     // 여행 설정을 연 사이 상대가 일정을 더함
@@ -2844,6 +2848,7 @@ async function syncWhileBusy(page, context, tag) {
     await b.page.locator("dialog[open]").getByRole("button", { name: "저장" }).click();
     await stored(page, "감자 두 봉지");
     await sheet.getByRole("button", { name: "삭제", exact: true }).click();
+    await page.locator(".toast", { hasText: KEPT_NEWER }).waitFor();
     for (const p of both) await checkSection(p, "buy").locator(".check-row", { hasText: "감자 두 봉지" }).waitFor({ timeout: SOON });
 
     // 안드로이드는 뒤로 가기로 자판을 내려도 칸에 커서가 남는다. 자판이 떠 있는 동안은 그대로 두고, 내리면 상대가 적은 것을 보인다
@@ -3004,8 +3009,26 @@ async function syncWhileBusy(page, context, tag) {
     await tripCard(b.page, "강릉 내 것").waitFor();
     assert.equal(await b.page.locator(".hero-shared").count(), 0);
 
+    // 일정이나 체크리스트 시트를 열어 둔 사이 상대가 끄면, 그 시트의 [삭제]로 여행이 되살아나지 않는다
+    b.page.on("dialog", (d) => d.accept());
+    await goto(page, "#/trip/t-old/list");
+    await page.locator("#check-text-pack").fill("세면도구");
+    await page.locator("#check-text-pack").press("Enter");
+    const openSheets = { "": () => card(b.page, "성산").locator(".tl-title"), "/list": () => checkSection(b.page, "pack").locator(".check-text") };
+    for (const [where, line] of Object.entries(openSheets)) {
+      await setSharing(page, "t-old", "같이 보기");
+      await stored(b.page, "백업한 여행");
+      await goto(b.page, `#/trip/t-old${where}`);
+      await line().click();
+      await setSharing(page, "t-old", "이 폰에서만");
+      await b.page.waitForFunction(() => !localStorage.getItem("travel-app:v2").includes("백업한 여행"), null, { timeout: SOON });
+      await b.page.locator("dialog[open]").getByRole("button", { name: "삭제", exact: true }).click();
+      await b.page.locator("h1", { hasText: "내 여행" }).waitFor();
+      await b.page.waitForTimeout(500);
+      assert.deepEqual((await storedTrips(b.page)).map((t) => t.name), ["강릉 내 것"], "상대가 끈 여행이 [삭제]를 눌러 되살아났다");
+    }
+
     for (const p of both) { // 진짜 저장소에 시험용 방을 남기지 않는다
-      if (p !== page) p.on("dialog", (d) => d.accept());
       await goto(p, "#/sync");
       await p.getByRole("button", { name: "연결 끊기", exact: true }).click();
       await p.locator(".sync-view .receive-steps").waitFor();
