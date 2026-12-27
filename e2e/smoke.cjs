@@ -110,6 +110,8 @@ async function listAndTripForm(page, tag) {
 // ---- 일정 화면 (2차: 번호·거리가 있는 세로 목록) ----
 const cardTitles = (page) => page.locator(".tl-item .tl-title").allInnerTexts();
 const card = (page, title) => page.locator(".tl-item", { has: page.locator(".tl-title", { hasText: title }) });
+const wishPill = (page) => page.locator('.day-pill[data-date="wish"]');
+const dayPills = (page) => page.locator('.day-pill:not([data-date="wish"])');
 
 // 시간 바퀴: 키보드 ↓로 값을 맞춘다(끝이 이어지므로 아래로만 가도 닿는다)
 async function setWheel(wheel, value) {
@@ -150,7 +152,7 @@ async function addItem(page, { time, title, category, place, memo }, shot) {
 
 async function schedule(page, tag) {
   // 강릉 1박 일정 화면에서 시작
-  const tabs = page.locator("nav.day-pills a.day-pill");
+  const tabs = dayPills(page);
   assert.equal(await tabs.count(), 2);
   // Day 알약: 'Day 1'과 작은 날짜 '2.14 일'. 날 제목은 'Day 1'과 흐린 '2월 14일 (일)'
   assert.deepEqual(await tabs.locator(".day-pill-n").allInnerTexts(), ["Day 1", "Day 2"]);
@@ -217,7 +219,10 @@ async function schedule(page, tag) {
   assert.equal(await card(page, "점심").locator(".tl-time").count(), 0, "시간이 없으면 시간 표시도 없다");
   await assertTapTargets(page);
 
-  // ⇅편집: 위로·아래로·삭제가 나오고, 실수로 누르지 않게 지도·완료는 숨는다
+  // ⇅편집은 날 제목 줄 오른쪽에 있다: 위로·아래로·삭제가 나오고, 실수로 누르지 않게 지도·완료는 숨는다
+  const head = await page.locator(".day-heading").boundingBox();
+  const edit = await page.getByRole("button", { name: "편집", exact: true }).boundingBox();
+  assert.ok(Math.abs(head.y + head.height / 2 - (edit.y + edit.height / 2)) < 4 && edit.x > head.x + head.width, "[편집]이 날 제목 줄 오른쪽에 없다");
   assert.equal(await page.getByRole("button", { name: "위로" }).count(), 0);
   await page.getByRole("button", { name: "편집", exact: true }).click();
   assert.equal(await cafe.getByRole("checkbox").count(), 0);
@@ -441,7 +446,7 @@ async function offlineApp(page, context, tag) {
 // 메모 속 링크는 글 줄 안의 링크라 44px 규칙에서 뺀다(WCAG 2.5.8의 '문장 안 링크' 예외)
 const TAP_TARGETS = [
   ".tl-item button", ".tl-item a:not(.memo-link)", ".tl-item input[type=checkbox]", ".tl-gap a", ".fab",
-  ".trip-top a", ".day-bar a", ".day-bar button", ".sheet-handle",
+  ".trip-top a", ".day-bar a", ".day-head button", ".sheet-handle",
 ].join(", ");
 
 async function assertTapTargets(page, selector = TAP_TARGETS) {
@@ -635,8 +640,8 @@ async function pinnedTimeline(page, context, tag) {
     assert.equal(await styleOf(page.locator(".trip-dates .trip-dday"), "color"), "rgb(192, 57, 11)");
   }
   // Day 알약: 'Day 1'과 작은 '12.14 월'. 고른 날은 어두운 바탕, 나머지는 테두리 없는 흰 알약에 그림자
-  const pill1 = page.locator("a.day-pill").nth(0);
-  const pill2 = page.locator("a.day-pill").nth(1);
+  const pill1 = dayPills(page).nth(0);
+  const pill2 = dayPills(page).nth(1);
   assert.equal(await pill1.locator(".day-pill-n").innerText(), "Day 1");
   assert.equal(await pill1.locator(".day-pill-date").innerText(), "12.14 월");
   assert.equal(await styleOf(pill1, "backgroundColor"), "rgb(43, 42, 40)");
@@ -804,6 +809,189 @@ async function oldDomestic(page, context, tag) {
   assert.deepEqual((await storedTrips(page)).map((t) => [t.id, t.name, t.dest?.name ?? null]), [["k1", "강릉 여행", "후쿠오카시"], ["k2", "부산 여행", null]]);
 }
 
+// ---- 가고 싶은 곳: 날짜를 안 정한 곳을 모아 두고, 정해지면 Day로 옮긴다 ----
+const NO_WISH_YET = "가고 싶은 곳을 모아 두세요. 날짜는 나중에 정하면 돼요.";
+
+async function wishList(page, context, tag) {
+  await seed(context, fukuokaTrip());
+  await page.goto(new URL("#/trip/t2", BASE).href);
+  await card(page, "하카타역").waitFor();
+  const sheet = page.locator("dialog[open]");
+  const pins = page.locator(".map-area .fake-pin");
+  const chip = (name) => sheet.locator("label.day-chip", { hasText: new RegExp(`^${name}$`) });
+  const line = () => page.locator(".map-area .fake-map").getAttribute("data-line");
+  const saved = async () => (await storedTrips(page)).find((t) => t.id === "t2");
+  const closed = () => sheet.waitFor({ state: "detached" });
+  await pins.nth(1).waitFor();
+  assert.equal(await line(), "on", "Day의 장소는 점선으로 잇는다");
+
+  // Day 줄 맨 앞의 칸. 비었으면 '모아 두기'이고, 들어가면 무엇을 하는 곳인지 적혀 있다
+  assert.equal(await page.locator(".day-pills a").first().getAttribute("data-date"), "wish");
+  assert.deepEqual(await wishPill(page).locator("span").allInnerTexts(), ["가고 싶은 곳", "모아 두기"]);
+  await wishPill(page).click();
+  await page.waitForURL(/#\/trip\/t2\?day=wish$/);
+  await seen(page, NO_WISH_YET);
+  assert.equal(await page.locator(".day-heading").innerText(), "가고 싶은 곳");
+  assert.equal(await wishPill(page).getAttribute("aria-current"), "page");
+  assert.equal(await page.getByRole("button", { name: "편집", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: /안내/ }).count(), 0, "날마다의 안내는 여기 없다");
+
+  // [+]: 날짜는 [미정]이 골라져 있고 시간 줄이 없다. 장소를 고르면 지도에 번호로 보인다
+  await page.getByRole("button", { name: "가고 싶은 곳 추가", exact: true }).click();
+  await sheet.locator(".sheet-title", { hasText: "가고 싶은 곳 추가" }).waitFor();
+  assert.deepEqual(await sheet.locator(".day-chip").allInnerTexts(), ["미정", "Day 1", "Day 2", "Day 3"]);
+  assert.ok(await chip("미정").locator("input").isChecked());
+  assert.equal(await sheet.locator(".when-date").innerText(), "가고 싶은 곳");
+  assert.equal(await sheet.locator("#item-time-btn").isVisible(), false, "날짜가 없는데 시간을 묻는다");
+  await assertTapTargets(page, "dialog[open] .day-chip");
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-wish-sheet.png`) });
+  await searchFor(sheet, "이치란");
+  await sheet.locator(".place-result").first().click();
+  await sheet.getByRole("button", { name: "저장" }).click();
+  await closed();
+  const ramen = card(page, "이치란 본점");
+  assert.equal(await ramen.locator(".tl-num").innerText(), "1");
+  assert.deepEqual(await wishPill(page).locator("span").allInnerTexts(), ["가고 싶은 곳", "1곳"]);
+  await page.getByRole("button", { name: "가고 싶은 곳 추가", exact: true }).click();
+  await sheet.locator("#item-title").fill("온천");
+  await sheet.locator("#item-memo").fill("비 오면 가기");
+  await sheet.getByRole("button", { name: "저장" }).click();
+  await closed();
+
+  // Day 1의 '점심 12:00'(완료)과 '캐널시티'를 [미정]으로: 가고 싶은 곳 화면으로 와서 강조한다. 시간·완료는 보이지 않을 뿐 지워지지 않는다
+  await dayPills(page).nth(0).click();
+  await card(page, "점심").getByRole("checkbox", { name: "완료" }).check();
+  for (const title of ["점심", "캐널시티 하카타"]) {
+    await dayPills(page).nth(0).click();
+    await card(page, title).locator(".tl-title").click();
+    assert.ok(await sheet.locator("#item-time-btn").isVisible());
+    await chip("미정").click();
+    assert.equal(await sheet.locator("#item-time-btn").isVisible(), false);
+    assert.equal(await sheet.locator(".when-date").innerText(), "가고 싶은 곳");
+    await sheet.getByRole("button", { name: "저장" }).click();
+    await page.waitForURL(/day=wish$/);
+    await page.locator(".tl-item.flash", { hasText: title }).waitFor();
+  }
+  assert.deepEqual(await cardTitles(page), ["이치란 본점", "온천", "점심", "캐널시티 하카타"]);
+  assert.equal(await wishPill(page).locator(".day-pill-date").innerText(), "4곳");
+  const lunch = card(page, "점심");
+  assert.equal(await lunch.locator(".tl-time").count(), 0, "가고 싶은 곳에 시간이 보인다");
+  assert.doesNotMatch(await lunch.getAttribute("class"), /\bdone\b/);
+  assert.equal(await page.locator(".tl-item").getByRole("checkbox").count(), 0, "가고 싶은 곳에 완료가 있다");
+
+  // 순서가 없으니 번호만 보이고 점선·거리·카드 사이 세로줄은 없다. 카드에는 [지도]와 [날짜]
+  const numbered = await page.locator(".tl-item:has(.tl-num)").evaluateAll((els) => els.map((el, i) => `${i + 1}:${el.dataset.item}`));
+  assert.equal(numbered.length, 2);
+  await page.waitForFunction((want) => [...document.querySelectorAll(".map-area .fake-pin")].map((el) => `${el.dataset.n}:${el.dataset.id}`).join() === want,
+    numbered.join());
+  assert.equal(await line(), "off", "가고 싶은 곳을 점선으로 이었다");
+  assert.equal(await page.locator(".tl-gap").count(), 0);
+  assert.equal(await styleOf(page.locator(".tl-item").nth(1), "display", "::before"), "none");
+  assert.deepEqual(await ramen.locator(".map-pill").allInnerTexts(), ["지도", "날짜"]);
+  assert.deepEqual(await card(page, "온천").locator(".map-pill").allInnerTexts(), ["날짜"]);
+  await assertTapTargets(page);
+  await assertNoDoubleTapZoom(page, `${TAP_TARGETS}, .tl-body`);
+  assert.ok(await assertTextContrast(page, ".trip-view, .trip-view *") >= 10);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(overflow <= 0, `가로로 ${overflow}px 넘침`);
+  await page.waitForTimeout(2100); // 강조가 가신 뒤에 찍는다
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-wish.png`) });
+
+  // [날짜] → Day를 고르면 그날 맨 끝으로 가고, 보던 화면은 그대로다(이어서 정할 수 있게)
+  await ramen.getByRole("button", { name: "날짜 정하기" }).click();
+  await sheet.locator(".sheet-title", { hasText: "날짜 정하기" }).waitFor();
+  await sheet.getByText("이치란 본점").waitFor();
+  assert.deepEqual(await sheet.locator(".date-row").evaluateAll((els) => els.map((el) => [...el.children].map((c) => c.textContent))), [
+    ["Day 1", "12월 14일 (월)", "일정 2개"], ["Day 2", "12월 15일 (화)", "비어 있음"], ["Day 3", "12월 16일 (수)", "비어 있음"]]);
+  await assertTapTargets(page, "dialog[open] button");
+  assert.ok(await assertTextContrast(page, "dialog[open], dialog[open] *") >= 10);
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-wish-date.png`) });
+  await tapOutside(page, sheet); // 고르기만 하는 시트라 바깥을 눌러도 닫힌다
+  await closed();
+  assert.equal((await cardTitles(page)).length, 4, "고르지 않고 닫았는데 옮겨졌다");
+  await ramen.getByRole("button", { name: "날짜 정하기" }).click();
+  await sheet.locator(".date-row", { hasText: "Day 3" }).click();
+  await page.locator(".toast[role=status]", { hasText: "Day 3으로 옮겼어요" }).waitFor();
+  // 알림이 떠 있는 동안에도 그 아래 카드를 누를 수 있다(이어서 정하는데 2초씩 막지 않게)
+  assert.equal(await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest(".toast")), await middle(page.locator(".toast"))), false,
+    "알림이 아래를 못 누르게 가린다");
+  assert.equal(await sheet.count(), 0);
+  assert.match(page.url(), /day=wish$/);
+  assert.deepEqual(await cardTitles(page), ["온천", "점심", "캐널시티 하카타"]);
+
+  // 일정 시트에서 Day를 고르면 그날로 가고, 적어 둔 시간과 완료 표시가 도로 보인다
+  await lunch.locator(".tl-title").click();
+  await sheet.locator(".sheet-title", { hasText: "가고 싶은 곳 수정" }).waitFor();
+  await chip("Day 2").click();
+  assert.equal(await sheet.locator(".when-value").innerText(), "12:00");
+  await sheet.getByRole("button", { name: "저장" }).click();
+  await page.waitForURL(/day=2026-12-15$/);
+  await page.locator(".tl-item.flash", { hasText: "점심" }).waitFor();
+  assert.equal(await lunch.locator(".tl-time").innerText(), "12:00");
+  assert.ok(await lunch.getByRole("checkbox", { name: "완료" }).isChecked());
+
+  // 꾹 눌러 끌기: Day에서 '가고 싶은 곳' 칸으로, 거기서 Day 칸으로
+  const cdp = await context.newCDPSession(page);
+  await page.waitForTimeout(300);
+  await touchDrag(cdp, page, await middle(lunch.locator(".tl-title")), await middle(wishPill(page)));
+  await page.locator(".toast[role=status]", { hasText: "가고 싶은 곳으로 옮겼어요" }).waitFor();
+  assert.match(page.url(), /day=2026-12-15$/);
+  assert.deepEqual(await cardTitles(page), []);
+  await wishPill(page).click();
+  await lunch.waitFor();
+  assert.deepEqual(await cardTitles(page), ["온천", "캐널시티 하카타", "점심"]);
+  await touchDrag(cdp, page, await middle(card(page, "온천").locator(".tl-title")), await middle(dayPills(page).nth(0)));
+  await page.locator(".toast[role=status]", { hasText: "Day 1로 옮겼어요" }).waitFor();
+  assert.deepEqual(await cardTitles(page), ["캐널시티 하카타", "점심"]);
+  await touchDrag(cdp, page, await middle(lunch.locator(".tl-title")), await middle(card(page, "캐널시티 하카타").locator(".cat-chip")));
+  await page.waitForFunction(() => [...document.querySelectorAll(".tl-title")].map((el) => el.textContent).join() === "점심,캐널시티 하카타");
+
+  // [편집]: 순서 바꾸기와 지우기. 그동안 [지도]·[날짜]는 숨는다
+  await page.getByRole("button", { name: "편집", exact: true }).click();
+  assert.equal(await page.locator(".tl-item .map-pill").count(), 0);
+  await lunch.getByRole("button", { name: "아래로" }).click();
+  assert.deepEqual(await cardTitles(page), ["캐널시티 하카타", "점심"]);
+  await lunch.getByRole("button", { name: "삭제" }).click();
+  await lunch.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "완료", exact: true }).click();
+
+  // 체크리스트에 갔다 와도, 새로 고쳐도 그대로다
+  await page.locator(".trip-top a.head-btn", { hasText: "체크리스트" }).click();
+  await page.getByRole("link", { name: "일정으로" }).click();
+  await page.waitForURL(/#\/trip\/t2\?day=wish$/);
+  await page.reload();
+  await card(page, "캐널시티 하카타").waitFor();
+  assert.deepEqual(await cardTitles(page), ["캐널시티 하카타"]);
+  const trip = await saved();
+  assert.deepEqual(trip.wishes.map((i) => i.title), ["캐널시티 하카타"]);
+  assert.deepEqual(Object.values(trip.days).map((d) => d.items.map((i) => i.title)), [["하카타역", LONG_TITLE, "온천"], [], ["이치란 본점"]]);
+  assert.equal(trip.days["2026-12-14"].items.at(-1).memo, "비 오면 가기");
+  await card(page, "캐널시티 하카타").locator(".tl-title").click();
+  await sheet.getByRole("button", { name: "삭제", exact: true }).click();
+  await seen(page, NO_WISH_YET);
+}
+
+/** 여행지도 없고 날마다의 일정도 없는데 가고 싶은 곳만 모은 여행: 지도가 보이고, 30일 지난 좌표도 다시 받는다 */
+async function onlyWishes(page, context) {
+  const data = fukuokaTrip();
+  const old = new Date(Date.now() - 40 * 86400000).toISOString();
+  const [trip] = data.trips;
+  const { items } = trip.days["2026-12-14"];
+  Object.assign(trip, { days: {}, wishes: [items[0], { ...items[2], pin: { ...items[2].pin, fetchedAt: old } }] });
+  await seed(context, data);
+  await page.goto(new URL("#/trip/t2?day=wish", BASE).href);
+  await page.locator('.map-area .fake-pin[data-id="a3"]').waitFor();
+  await page.waitForFunction(() => {
+    const [{ wishes }] = JSON.parse(localStorage.getItem("travel-app:v2")).trips;
+    return wishes.find((i) => i.id === "a3").pin.fetchedAt.slice(0, 10) === new Date().toISOString().slice(0, 10);
+  });
+  assert.deepEqual(await page.evaluate(() => window.__fakeMaps.details), ["ChIJcanal"]);
+  // 빈 날을 열면 모아 둔 곳이 모두 보이게 맞춘다
+  await dayPills(page).nth(1).click();
+  await page.waitForFunction((f) => document.querySelector(".map-area [data-fit]")?.dataset.fit === f,
+    `${HAKATA.lat},${HAKATA.lng};${CANAL.lat},${CANAL.lng}`);
+}
+
 // ---- 두 폰 시험의 도구 ----
 // 폰 공유 창은 가짜다: 받은 글을 __shared에 모으고, __shareMode가 ok(보냄)·abort(사용자가 닫음)·denied(열리지 않음)
 async function fakeShare(context) {
@@ -950,7 +1138,7 @@ async function tripPeriod(page, context, tag) {
   assert.match(page.url(), /#\/trip\/p1\/edit$/);
   await page.goto(new URL("#/trip/p1?day=2027-02-15", BASE).href);
   await card(page, "커피거리").waitFor();
-  assert.equal(await page.locator(".day-pill").count(), 2);
+  assert.equal(await dayPills(page).count(), 2);
 }
 
 // ---- 일정을 다른 날로 옮기기 (일정 시트의 Day 칩) ----
@@ -2636,6 +2824,87 @@ async function sendLink(page, context) {
   }
 }
 
+/** 가고 싶은 곳도 같이 본다: 양쪽에서 모으고, 날짜를 정하면 상대 화면에서도 그날로 간다 */
+async function syncWishes(page, context, tag) {
+  const store = await syncStore();
+  try {
+    const secret = newSecret();
+    await useSync(context, store.url);
+    await seed(context, connected(syncTrips(), secret, "phone-a", ["t-gang"]));
+    const b = await otherPhone(context, tag);
+    await useSync(b.other, store.url);
+    await seed(b.other, connected({ version: 2, lastTripId: null, trips: [] }, secret, "phone-b"));
+    await page.goto(`${BASE}#/`);
+    await b.page.goto(`${BASE}#/`);
+    await tripCard(b.page, "강릉 주말").waitFor({ timeout: SOON });
+    const both = [page, b.page];
+    const day2 = dayFromToday(11);
+    const add = async (p, title) => {
+      await p.getByRole("button", { name: "가고 싶은 곳 추가", exact: true }).click();
+      await p.locator("dialog[open] #item-title").fill(title);
+      await p.locator("dialog[open]").getByRole("button", { name: "저장" }).click();
+      await p.locator("dialog[open]").waitFor({ state: "detached" });
+    };
+    const pickDate = async (p, title) => {
+      await card(p, title).getByRole("button", { name: "날짜 정하기" }).click();
+      return p.locator("dialog[open] .date-row", { hasText: "Day 2" });
+    };
+    const count = (p, text) => p.waitForFunction((t) => document.querySelector('.day-pill[data-date="wish"] .day-pill-date')?.textContent === t, text, { timeout: SOON });
+
+    // 내가 모은 곳이 상대에게 보인다: 다른 날을 보고 있으면 Day 줄의 수가, 가고 싶은 곳을 보고 있으면 목록이 바뀐다
+    await goto(page, "#/trip/t-gang?day=wish");
+    await goto(b.page, "#/trip/t-gang");
+    await add(page, "초당순두부");
+    await count(b.page, "1곳");
+    await goto(b.page, "#/trip/t-gang?day=wish");
+    await card(b.page, "초당순두부").waitFor();
+
+    // 인터넷이 없는 사이 각자 모은 것은 둘 다 남는다
+    await context.setOffline(true);
+    await add(page, "안목해변");
+    await add(b.page, "오죽헌");
+    await context.setOffline(false);
+    for (const p of both) await count(p, "3곳");
+    assert.deepEqual((await cardTitles(page)).sort(), ["안목해변", "오죽헌", "초당순두부"]);
+    assert.deepEqual(await cardTitles(page), await cardTitles(b.page));
+
+    // 상대가 날짜를 고르는 사이 내가 메모를 고침 → 고친 메모를 지닌 채 그날로 간다
+    const row = await pickDate(b.page, "초당순두부");
+    await editItem(page, "초당순두부", { memo: "10시 전에 가기" });
+    await stored(b.page, "10시 전에 가기");
+    await row.click();
+    for (const p of both) await count(p, "2곳");
+    for (const p of both) {
+      await goto(p, `#/trip/t-gang?day=${day2}`);
+      await card(p, "초당순두부").locator(".tl-memo", { hasText: "10시 전에 가기" }).waitFor();
+      await goto(p, "#/trip/t-gang?day=wish");
+      await card(p, "오죽헌").waitFor();
+    }
+
+    // 둘이 같은 곳의 날짜를 따로 정함 → 한 곳에만 있다(두 개로 늘지 않는다)
+    await context.setOffline(true);
+    await (await pickDate(page, "오죽헌")).click();
+    await card(b.page, "오죽헌").getByRole("button", { name: "날짜 정하기" }).click();
+    await b.page.locator("dialog[open] .date-row", { hasText: "Day 1" }).click();
+    await context.setOffline(false);
+    await page.waitForFunction(([key, id]) => {
+      const trip = JSON.parse(localStorage.getItem(key)).trips.find((t) => t.id === id);
+      return Object.values(trip.days).flatMap((d) => d.items).filter((i) => i.title === "오죽헌").length === 1 && trip.wishes.length === 1;
+    }, ["travel-app:v2", "t-gang"], { timeout: SOON });
+    await b.page.waitForTimeout(1500);
+    const places = async (p) => {
+      const trip = (await storedTrips(p)).find((t) => t.id === "t-gang");
+      return [...Object.entries(trip.days).map(([d, day]) => [d, day.items.map((i) => i.title)]), ["wish", trip.wishes.map((i) => i.title)]];
+    };
+    const [mine, theirs] = [await places(page), await places(b.page)];
+    assert.deepEqual(mine, theirs, "두 폰이 다르다");
+    assert.deepEqual(mine.flatMap(([, titles]) => titles).sort(), ["안목해변", "오죽헌", "점심", "초당순두부", "커피거리"]);
+    assert.deepEqual(mine.at(-1), ["wish", ["안목해변"]]);
+  } finally {
+    await store.close();
+  }
+}
+
 /** 다른 폰이 고친 것이 와도 이 폰에서 하던 일은 그대로다 */
 async function syncWhileBusy(page, context, tag) {
   const store = await syncStore();
@@ -2944,6 +3213,8 @@ const SCENARIOS = [
   ["여행 기간", tripPeriod],
   ["고정한 장소", pinnedTimeline, { fakeMaps: true }],
   ["예전 국내 여행", oldDomestic, { fakeMaps: true }],
+  ["가고 싶은 곳", wishList, { fakeMaps: true }],
+  ["가고 싶은 곳만 있는 여행", onlyWishes, { fakeMaps: true }],
   ["다른 날로 옮기기", moveToDay, { fakeMaps: true }],
   ["꾹 눌러 옮기기", longPressDrag, { fakeMaps: true }],
   ["체크리스트", checklist, { fakeMaps: true }],
@@ -2957,6 +3228,7 @@ const SCENARIOS = [
   ["같이 보기", shareTrips, { fakeMaps: true, network: true }],
   ["같이 보기: 링크 보내기", sendLink, { fakeMaps: true, network: true }],
   ["같이 보기: 연결이 안 될 때", joinProblems, { fakeMaps: true, network: true }],
+  ["같이 보기: 가고 싶은 곳", syncWishes, { fakeMaps: true, network: true }],
   ["같이 보기: 하던 일", syncWhileBusy, { fakeMaps: true, network: true }],
   ["같이 보기: 끈 버전", syncTurnedOff, { fakeMaps: true }],
 ];

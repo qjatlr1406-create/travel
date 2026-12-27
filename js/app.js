@@ -9,12 +9,13 @@ import {
   exportJson, importJson, backupFileName, stalePins, setPin, setDest,
   addCheck, toggleCheck, updateCheck, deleteCheck, CHECK_GROUPS, CHECK_GROUP_LABELS,
 } from "./store.js";
+import { WISH, itemsOn, allItems } from "./items.js";
 import { load, save, reload, openStorage } from "./storage.js";
 import {
   numberPins, distanceMeters, formatDistance, googlePlaceUrl, googleDirectionsUrl, GROUPS, GROUP_LABELS, GROUP_COLORS, GROUP_SOFT,
-  pinFromPlace, destFromPlace, searchBias, dayMapView,
+  pinFromPlace, destFromPlace, searchBias, tripPins, dayMapView,
 } from "./route.js";
-import { h, icon, linkParts, openSheet, toast } from "./ui.js";
+import { h, icon, linkParts, openSheet, closeOnOutsideTap, toast } from "./ui.js";
 import { mapsStatus, ensureMaps, retryMaps, onMapsChange, mainMap } from "./mapPanel.js";
 import { placeDetails } from "./maps/google.js";
 import { placeSearch, miniMapBox, metaOf } from "./placeSearch.js";
@@ -66,8 +67,8 @@ const edited = (shown, change) => overlay(state, shown, getTrip(change({ trips: 
 function removeLine(shown, id, change) {
   if (!getTrip(state, shown.id)) return; // 그 사이 여행이 없어졌다. 고친 것으로 넣으면 여행이 되살아난다
   commit(edited(shown, change));
-  const { days, checklist } = getTrip(state, shown.id);
-  const left = [...Object.values(days).flatMap((d) => d.items), ...checklist].some((line) => line.id === id);
+  const now = getTrip(state, shown.id);
+  const left = [...allItems(now), ...now.checklist].some((line) => line.id === id);
   if (left) toast("다른 폰에서 방금 고쳐서 지우지 않았어요");
 }
 
@@ -410,9 +411,15 @@ function tripForm(trip) {
   );
 }
 
-// ---- 일정 화면 ----
+// ---- 일정 화면. 날짜 자리에 WISH가 오면 '가고 싶은 곳'(날짜를 아직 안 정한 곳들)이다 ----
 let editMode = false; // ⇅편집. 다른 날이나 다른 화면으로 가면 끈다
 let pendingFlash = null; // 다른 날로 옮긴 일정의 id: 그날 화면을 그린 뒤 잠깐 강조한다
+
+const WISH_LABEL = "가고 싶은 곳";
+/** "Day 2로 옮겼어요" */
+const movedText = (trip, toDate) =>
+  `${toDate === WISH ? `${WISH_LABEL}으로` : dayTo(Object.keys(trip.days).sort().indexOf(toDate) + 1)} 옮겼어요`;
+const askDelete = (date, item) => confirm(date === WISH ? `'${item.title}'을(를) 지울까요?` : `'${item.title}' 일정을 지울까요?`);
 
 /** 다른 날로 옮긴(또는 다른 날에 새로 넣은) 일정: 저장하고 그날 화면으로 가서 그 일정을 강조한다 */
 function showOnDay(next, tripId, toDate, itemId) {
@@ -443,6 +450,7 @@ function distanceGap(from, to) {
 }
 
 function timelineItem(trip, date, item, { n, index, count, mapReady }) {
+  const wish = date === WISH; // 날짜가 없으니 시간과 완료를 보이지 않고, 대신 [날짜]를 둔다(적어 둔 시간과 완료는 그대로 남아 있다)
   // 왼쪽 줄에는 카테고리 아이콘 동그라미. 고정한 장소는 번호를 달고, 누르면 지도가 그 핀으로 간다(지도가 없으면 누를 수 없다)
   const marker = n
     ? h("button", {
@@ -466,23 +474,27 @@ function timelineItem(trip, date, item, { n, index, count, mapReady }) {
       h("button", {
         class: "icon-btn small danger", type: "button", "aria-label": "삭제",
         onClick: () => {
-          if (confirm(`'${item.title}' 일정을 지울까요?`)) removeLine(trip, item.id, (s) => deleteItem(s, trip.id, date, item.id));
+          if (askDelete(date, item)) removeLine(trip, item.id, (s) => deleteItem(s, trip.id, date, item.id));
         },
       }, icon("trash", 18)))
     : [
       link && h("a", {
         class: "map-btn", href: link, target: "_blank", rel: "noopener", "aria-label": "구글 지도에서 열기",
       }, h("span", { class: "map-pill" }, "지도")),
-      h("label", { class: "check-hit" }, h("input", {
-        type: "checkbox", class: "item-check", checked: item.done, "aria-label": "완료",
-        onChange: () => commit(edited(trip, (s) => toggleDone(s, trip.id, date, item.id))),
-      })),
+      wish
+        ? h("button", {
+          class: "map-btn", type: "button", "aria-label": "날짜 정하기", onClick: () => dateSheet(trip, item),
+        }, h("span", { class: "map-pill date-pill" }, "날짜"))
+        : h("label", { class: "check-hit" }, h("input", {
+          type: "checkbox", class: "item-check", checked: item.done, "aria-label": "완료",
+          onChange: () => commit(edited(trip, (s) => toggleDone(s, trip.id, date, item.id))),
+        })),
     ];
-  return h("li", { class: `tl-item${item.done ? " done" : ""}`, id: `item-${item.id}`, "data-item": item.id },
+  return h("li", { class: `tl-item${item.done && !wish ? " done" : ""}`, id: `item-${item.id}`, "data-item": item.id },
     marker,
     h("div", { class: "tl-card" },
       h("div", { class: "tl-body", onClick: () => itemSheet(trip, date, item) },
-        h("div", { class: "tl-top" }, item.time && h("span", { class: "tl-time" }, item.time), catChip(item.category)),
+        h("div", { class: "tl-top" }, !wish && item.time && h("span", { class: "tl-time" }, item.time), catChip(item.category)),
         h("div", { class: "tl-title" }, item.title),
         meta && h("div", { class: "tl-meta" }, meta),
         item.memo && memoText(item.memo)),
@@ -503,18 +515,43 @@ function memoText(memo) {
       : p.text));
 }
 
-/** 세로 타임라인: 고정한 장소에만 번호(지도 핀 번호와 같다), 연달아 고정한 장소 사이에 거리 배지 */
+/**
+ * 세로 타임라인: 고정한 장소에만 번호(지도 핀 번호와 같다), 연달아 고정한 장소 사이에 거리 배지.
+ * 가고 싶은 곳은 가는 순서가 아니라서 거리와 카드를 잇는 세로줄이 없다
+ */
 function timeline(trip, date, items, mapReady) {
+  const ordered = date !== WISH;
   const nums = numberPins(items);
   const rows = [];
   let prev = null;
   items.forEach((item, i) => {
     const n = nums[i];
-    if (n && prev) rows.push(distanceGap(prev, { n, pin: item.pin }));
+    if (ordered && n && prev) rows.push(distanceGap(prev, { n, pin: item.pin }));
     rows.push(timelineItem(trip, date, item, { n, index: i, count: items.length, mapReady }));
     if (n) prev = { n, pin: item.pin };
   });
-  return h("ol", { class: "timeline" }, rows);
+  return h("ol", { class: `timeline${ordered ? "" : " loose"}` }, rows);
+}
+
+/** 가고 싶은 곳의 [날짜]: Day를 고르면 그날 맨 끝으로 간다. 보던 화면은 그대로라 여러 곳을 이어서 정할 수 있다 */
+function dateSheet(trip, item) {
+  let dialog;
+  const pick = (date) => {
+    dialog.close();
+    commit(edited(trip, (s) => moveItemToDay(s, trip.id, WISH, item.id, date)));
+    toast(movedText(trip, date));
+  };
+  dialog = openSheet("날짜 정하기", [
+    h("p", { class: "date-for" }, item.title),
+    h("div", { class: "date-list" }, Object.keys(trip.days).sort().map((date, i) => {
+      const count = trip.days[date].items.length;
+      return h("button", { class: "date-row", type: "button", onClick: () => pick(date) },
+        h("span", { class: "date-row-n" }, `Day ${i + 1}`),
+        h("span", { class: "date-row-date" }, formatLongDay(date)),
+        h("span", { class: "date-row-count" }, count ? `일정 ${count}개` : "비어 있음"));
+    })),
+  ], [h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소")]);
+  closeOnOutsideTap(dialog, () => dialog.close());
 }
 
 // ---- 지도 판 ----
@@ -532,11 +569,6 @@ const MAP_MESSAGES = {
   empty: "여행지를 정하거나 장소를 추가하면 지도가 보여요",
 };
 
-/** 여행 전체에서 고정한 장소(날짜순, 일정 순서대로) */
-function tripPins(trip) {
-  return Object.keys(trip.days).sort().flatMap((d) => trip.days[d].items.filter((i) => i.pin).map((i) => i.pin));
-}
-
 /** "map"(지도 판), 아니면 안내 종류(offline·error·auth·empty) */
 function mapMode(trip) {
   if (!trip.dest && tripPins(trip).length === 0) return "empty";
@@ -552,7 +584,7 @@ function mapMessage(trip, mode) {
     mode === "empty" && h("a", { class: "text-btn", href: `#/trip/${trip.id}/edit` }, "여행지 정하기"));
 }
 
-/** 그날 핀과 점선을, 핀이 없으면 여행지를, 그것도 없으면 여행 전체 핀이 모두 보이게 보여 준다(dayMapView) */
+/** 그날 핀과 점선을(가고 싶은 곳은 핀만), 핀이 없으면 여행지를, 그것도 없으면 여행 전체 핀이 모두 보이게 보여 준다(dayMapView) */
 function updateMap(trip, date) {
   const view = dayMapView(trip, date);
   if (!view) return;
@@ -562,7 +594,7 @@ function updateMap(trip, date) {
   mapShown = key;
   const { handle } = mainMap();
   if (view.route) {
-    handle.showRoute(view.route);
+    handle.showRoute(view.route, { line: view.line !== false });
     return;
   }
   handle.showRoute([]);
@@ -579,7 +611,7 @@ function scheduleMapUpdate(tripId, date) {
     const { tripId: id, date: day } = mapUpdate;
     mapUpdate = null;
     const trip = getTrip(state, id);
-    if (trip?.days[day] && mapsStatus() === "ready" && document.contains(mainMap().el)) updateMap(trip, day);
+    if (trip && itemsOn(trip, day) && mapsStatus() === "ready" && document.contains(mainMap().el)) updateMap(trip, day);
   }));
 }
 
@@ -627,6 +659,8 @@ function sheetHandle(sheet) {
       setSheet(NEXT_SIZE[sheetSize]);
     },
   }, h("span", { class: "sheet-grip" }));
+  // 마우스로 끌 때: 판이 움직여 처음 누른 자리에 Day 칸(링크)이 오면 브라우저가 그 링크를 끌기 시작한다. 그것을 막는다
+  handle.addEventListener("mousedown", (e) => e.preventDefault());
   handle.addEventListener("pointerdown", (e) => {
     drag = { y: e.clientY, from: sheet.getBoundingClientRect().height, moved: false };
     handle.setPointerCapture?.(e.pointerId);
@@ -683,7 +717,7 @@ async function refreshStale(tripId) {
     // 받는 동안 사용자가 장소를 바꾸거나 지웠으면 건드리지 않는다
     if (entry.kind === "dest") {
       if (current.dest?.placeId === entry.placeId) next = setDest(next, tripId, destFromPlace(place, now));
-    } else if (current.days[entry.date]?.items.find((i) => i.id === entry.itemId)?.pin?.placeId === entry.placeId) {
+    } else if (itemsOn(current, entry.date)?.find((i) => i.id === entry.itemId)?.pin?.placeId === entry.placeId) {
       next = setPin(next, tripId, entry.date, entry.itemId, pinFromPlace(place, now));
     }
   }
@@ -694,36 +728,31 @@ async function refreshStale(tripId) {
 
 function tripView(trip, route) {
   const dates = Object.keys(trip.days).sort();
-  const date = trip.days[route.day] ? route.day : defaultDay(trip, todayStr());
-  const day = trip.days[date];
-  const items = day.items;
+  const wishing = route.day === WISH;
+  const date = wishing || trip.days[route.day] ? route.day : defaultDay(trip, todayStr());
+  const items = itemsOn(trip, date);
   if (pendingFlash) {
     const id = pendingFlash;
     pendingFlash = null;
     afterRender.push(() => flashItem(id));
   }
 
+  // 알약마다 'Day 1'과 작은 날짜 '12.14 월'. 맨 앞은 '가고 싶은 곳'과 모아 둔 수
+  const pill = (d, name, small) => h("a", {
+    class: d === WISH ? "day-pill wish" : "day-pill", href: `#/trip/${trip.id}?day=${d}`, "aria-current": d === date ? "page" : null, "data-date": d,
+  }, h("span", { class: "day-pill-n" }, name), h("span", { class: "day-pill-date" }, small));
   const dayBar = h("div", { class: "day-bar" },
     h("nav", { class: "day-pills", "aria-label": "날짜" },
-      // 알약마다 'Day 1'과 작은 날짜 '12.14 월'
-      dates.map((d, i) => h("a", {
-        class: "day-pill", href: `#/trip/${trip.id}?day=${d}`, "aria-current": d === date ? "page" : null, "data-date": d,
-      }, h("span", { class: "day-pill-n" }, `Day ${i + 1}`), h("span", { class: "day-pill-date" }, formatPillDay(d))))),
-    (items.length > 0 || editMode) && h("button", {
-      class: `edit-toggle${editMode ? " on" : ""}`, type: "button",
-      onClick: () => {
-        editMode = !editMode;
-        render();
-      },
-    }, editMode ? "완료" : [icon("sort", 16), "편집"]),
-  );
+      pill(WISH, WISH_LABEL, trip.wishes.length ? `${trip.wishes.length}곳` : "모아 두기"),
+      dates.map((d, i) => pill(d, `Day ${i + 1}`, formatPillDay(d)))));
 
-  const notice = day.notice
+  const note = trip.days[date]?.notice;
+  const notice = note
     ? h("div", { class: "notice" },
       h("span", { class: "notice-icon" }, icon("info", 18)),
-      h("p", { class: "notice-text" }, day.notice),
+      h("p", { class: "notice-text" }, note),
       h("button", { class: "text-btn", type: "button", "aria-label": "안내 수정", onClick: () => noticeSheet(trip, date) }, "수정"))
-    : h("button", { class: "link-btn", type: "button", onClick: () => noticeSheet(trip, date) }, "+ 안내 추가");
+    : !wishing && h("button", { class: "link-btn", type: "button", onClick: () => noticeSheet(trip, date) }, "+ 안내 추가");
 
   const mode = mapMode(trip);
   const mapReady = mode === "map" && mapsStatus() === "ready";
@@ -748,13 +777,20 @@ function tripView(trip, route) {
     h("span", { class: "head-label" }, "체크리스트")),
     h("a", { class: "head-btn", href: `#/trip/${trip.id}/edit`, "aria-label": "여행 설정" },
       h("span", { class: "head-tile" }, icon("pencil", 20)), h("span", { class: "head-label" }, "설정")));
-  // 날 제목 줄: 'Day 1'과 흐린 '12월 14일 (월)'
+  // 날 제목 줄: 'Day 1'과 흐린 '12월 14일 (월)', 오른쪽에 [편집]
   const heading = h("div", { class: "day-head" },
     h("h2", { class: "day-heading" },
-      `Day ${dates.indexOf(date) + 1}`, " ", h("span", { class: "day-heading-date" }, formatLongDay(date))));
+      wishing ? WISH_LABEL : [`Day ${dates.indexOf(date) + 1}`, " ", h("span", { class: "day-heading-date" }, formatLongDay(date))]),
+    (items.length > 0 || editMode) && h("button", {
+      class: `edit-toggle${editMode ? " on" : ""}`, type: "button",
+      onClick: () => {
+        editMode = !editMode;
+        render();
+      },
+    }, editMode ? "완료" : [icon("sort", 16), "편집"]));
   const list = items.length
     ? timeline(trip, date, items, mapReady)
-    : h("p", { class: "empty" }, "이 날 일정이 아직 없어요.");
+    : h("p", { class: "empty" }, wishing ? "가고 싶은 곳을 모아 두세요. 날짜는 나중에 정하면 돼요." : "이 날 일정이 아직 없어요.");
   // 꾹 눌러 끌어 옮기기(편집 모드에서는 ↑↓만 쓴다)
   const draggable = (scroller) => items.length > 0 && !editMode && enableDragSort(list, {
     scroller,
@@ -762,12 +798,12 @@ function tripView(trip, route) {
     onReorder: (itemId, toIndex) => commit(edited(trip, (s) => reorderItem(s, trip.id, date, itemId, toIndex))),
     onMoveDay: (itemId, toDate) => {
       commit(edited(trip, (s) => moveItemToDay(s, trip.id, date, itemId, toDate)));
-      toast(`${dayTo(dates.indexOf(toDate) + 1)} 옮겼어요`);
+      toast(movedText(trip, toDate));
     },
     onCancel: () => render(),
   });
   const fab = h("button", {
-    class: "fab", type: "button", "aria-label": "일정 추가", onClick: () => itemSheet(trip, date, null),
+    class: "fab", type: "button", "aria-label": `${wishing ? WISH_LABEL : "일정"} 추가`, onClick: () => itemSheet(trip, date, null),
   }, icon("plus", 26));
 
   if (mode !== "map") {
@@ -867,7 +903,7 @@ function placeEditor(trip, date, item, titleInput, onPickGroup) {
       el.replaceChildren(
         placeSearch({
           initialQuery: query, onPick,
-          getBias: () => searchBias(trip, trip.days[date]?.items ?? [], mainViewport()),
+          getBias: () => searchBias(trip, itemsOn(trip, date) ?? [], mainViewport()),
         }),
         // 후보를 고르지 않고 저장하면 어떻게 되는지 미리 알려 준다
         h("p", { class: "hint" }, pin
@@ -919,17 +955,19 @@ function itemSheet(trip, date, item) {
   const placePart = placeEditor(trip, date, item, titleInput, pickCategory);
   const catField = categoryField(item?.category, !searchBlocked());
 
-  // 날짜: Day 칩 중 하나를 고른다(처음에는 시트를 연 날). 날이 많으면 칩 줄을 옆으로 민다
-  const dayText = h("span", { class: "when-date" }, formatDayDot(date));
+  // 날짜: [미정](가고 싶은 곳)이나 Day 칩 중 하나를 고른다(처음에는 시트를 연 날). 날이 많으면 칩 줄을 옆으로 민다
+  const dayText = h("span", { class: "when-date" });
+  const showDay = (d) => {
+    dayText.textContent = d === WISH ? WISH_LABEL : formatDayDot(d);
+    timeRow.hidden = d === WISH; // 시간은 날짜를 정한 뒤에. 적어 둔 시간은 지우지 않는다
+  };
   const chips = h("div", { class: "day-chips", role: "radiogroup", "aria-label": "날짜" },
-    Object.keys(trip.days).sort().map((d, i) => h("label", { class: "day-chip" },
-      h("input", {
-        type: "radio", name: "item-day", value: d, checked: d === date, "aria-label": `Day ${i + 1}, ${formatDayDot(d)}`,
-        onChange: () => {
-          dayText.textContent = formatDayDot(d);
-        },
-      }),
-      h("span", {}, `Day ${i + 1}`))));
+    [WISH, ...Object.keys(trip.days).sort()].map((d, i) => {
+      const [name, full] = d === WISH ? ["미정", WISH_LABEL] : [`Day ${i}`, formatDayDot(d)];
+      return h("label", { class: "day-chip" },
+        h("input", { type: "radio", name: "item-day", value: d, checked: d === date, "aria-label": `${name}, ${full}`, onChange: () => showDay(d) }),
+        h("span", {}, name));
+    }));
   const dayRow = h("div", { class: "when-row when-day" },
     h("span", { class: "when-label-col" }, h("span", { class: "when-label" }, "날짜"), dayText),
     chips);
@@ -949,6 +987,7 @@ function itemSheet(trip, date, item) {
   },
   h("span", { class: "when-label" }, "시간"),
   h("span", { class: "when-right" }, timeValue, icon("chevronRight", 18)));
+  showDay(date);
 
   // 순서: 장소 → 제목 → 날짜·시간 → 카테고리 → 메모
   const body = [
@@ -989,12 +1028,12 @@ function itemSheet(trip, date, item) {
     else showOnDay(next, trip.id, toDate, itemId);
   };
   const remove = () => {
-    if (!confirm(`'${item.title}' 일정을 지울까요?`)) return;
+    if (!askDelete(date, item)) return;
     dialog.close();
     removeLine(trip, item.id, (s) => deleteItem(s, trip.id, date, item.id));
   };
 
-  dialog = openSheet(item ? "일정 수정" : "일정 추가", body, [
+  dialog = openSheet(`${date === WISH ? WISH_LABEL : "일정"} ${item ? "수정" : "추가"}`, body, [
     h("button", { class: "btn btn-secondary", type: "button", onClick: () => dialog.close() }, "취소"),
     h("button", { class: "btn btn-primary", type: "submit", onClick: onSave }, "저장"),
   ], { action: item && h("button", { class: "sheet-action", type: "button", onClick: remove }, "삭제") });
@@ -1357,7 +1396,7 @@ function checkGroupSection(trip, group, checks) {
 
 function checklistView(trip, route) {
   const checks = trip.checklist ?? [];
-  const day = trip.days[route.day] ? `?day=${route.day}` : "";
+  const day = itemsOn(trip, route.day) ? `?day=${route.day}` : "";
   return h("section", { class: "view checklist-view" },
     h("header", { class: "topbar" },
       h("a", { class: "icon-btn back-btn", href: `#/trip/${trip.id}${day}`, "aria-label": "일정으로" }, icon("back", 24)),
