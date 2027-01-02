@@ -142,6 +142,9 @@ test("findTowns leaves the country and '여행' out of the name, and keeps the o
   assert.equal(await nameFor("도쿄 여행", place("도쿄", 35.68, 139.77)), "도쿄");
   assert.equal(await nameFor("도쿄여행", place("도쿄", 35.68, 139.77)), "도쿄");
   assert.equal(await nameFor("도쿄 신주쿠", place("신주쿠구", 35.69, 139.7)), "도쿄 신주쿠");
+  // 구글이 다르게 부르는 나라: 주소는 적은 대로(호주 …) 주지만, 장소 정보의 나라 이름은 오스트레일리아다
+  assert.equal(await nameFor("호주 시드니", place("시드니", -33.87, 151.21, { country: "오스트레일리아" })), "시드니");
+  assert.equal(await nameFor("터키 이스탄불", place("이스탄불", 41.01, 28.98, { country: "튀르키예" })), "이스탄불");
   assert.equal(await nameFor("괌", place("괌", 13.38, 144.7, { country: "괌" })), "괌");
 });
 
@@ -176,6 +179,8 @@ test("findTowns takes sights that lie together as that town", async () => {
     .map(([name, lat, lng]) => place(name, lat, lng, { country: "베트남", group: "sight" }));
   const { town } = await findTowns("호이안", google({ places: sights }));
   assert.deepEqual([town.name, town.country, town.lat, town.lng], ["호이안", "베트남", 15.877, 108.326]);
+  const withCountry = await findTowns("베트남 달랏", google({ names: answersFor("베트남 달랏"), places: sights }));
+  assert.equal(withCountry.town.name, "달랏", "장소 검색으로 찾아도 나라 이름은 뺀다");
   const latin = await findTowns("da lat", google({ places: sights }));
   assert.equal(latin.town.name, "da lat", "명소 이름이 여행지 이름이 되지 않는다");
 });

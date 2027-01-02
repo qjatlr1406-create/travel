@@ -9,7 +9,7 @@
 
 ## 이렇게 된다
 - '도쿄'를 적고 [검색]을 누르면 바로 **도쿄 · 일본**이 정해진다. 목록도 작은 지도도 없다.
-- 이름은 적은 그대로 보인다("오사카시"가 아니라 "오사카"). 영어로 적었으면 구글의 한글 이름.
+- 이름은 적은 그대로 보인다("오사카시"가 아니라 "오사카"). 같이 적은 나라 이름과 '여행'은 뺀다("호주 시드니" → 시드니 · 오스트레일리아, "도쿄여행" → 도쿄 · 일본). 영어로 적었으면 구글의 한글 이름.
 - 어디인지 분명하지 않을 때만(같은 이름이 여러 나라에 있을 때) 이름과 주소를 목록으로 보여 준다.
 - 나라 이름을 같이 적으면 그 나라의 것을 찾는다("베트남 사파").
 - 발리, 괌, 하와이처럼 도시보다 넓은 곳은 지도를 처음 열 때 전체가 보인다. 도시는 지금처럼 가운데를 크게 보여 준다.
@@ -32,7 +32,7 @@
 
 두 검색 모두 기준 자리를 아시아로 고정한다. 정하지 않으면 구글이 폰이 있는 곳을 기준으로 삼아 '나라', '호치민'에서 한국 밥집이 나온다.
 
-규칙은 진짜 답 480여 개를 모아 확인했고, 그중 까다로운 것을 `tests/town-answers.js`에 적어 시험한다.
+규칙은 진짜 답 490여 개를 모아 확인했고, 그중 까다로운 것을 `tests/town-answers.js`에 적어 시험한다.
 
 ### 알고 남겨 둔 것
 - 이름이 비슷하거나 같은 다른 곳이 골라질 수 있다(스펀 → 캐나다의 스폰딘, 다랏 → 인도의 마을, 다테야마 → 지바의 다테야마시). 나라 이름이 같이 보이고, [바꾸기]에서 나라 이름을 같이 적으면 된다("대만 스펀").
@@ -47,11 +47,11 @@
 여행지를 한 번 찾을 때 도시 이름 찾기 1건(매월 10,000건까지 무료)과 장소 정보 1건(매월 5,000건까지 무료). 이름을 모르면 장소 정보 대신 장소 검색 1건(매월 5,000건까지 무료).
 
 ## 만드는 순서 (실패하는 시험 먼저)
-- [ ] `tests/towns.test.js` → `js/towns.js`: `pickTown(text, found)`, `findTowns(text, google)`
-- [ ] `js/maps/google.js`: `townNames(text, box)`, `searchPlaces`의 기준 네모, `toResult`의 `box`, `showBox(box)`
-- [ ] `js/route.js`·`js/store.js`: `destFromPlace`·`normalizeDest`·`dayMapView`의 `box`, `destLabel(dest)`
-- [ ] 화면: `js/placeSearch.js`에 여행지 모양(하나면 바로, 여럿이면 지도 없는 목록), `js/app.js`의 여행지 칸·큰 카드·30일 갱신
-- [ ] `e2e/fake-maps.js`와 `e2e/smoke.cjs`
-- [ ] `sw.js` v10과 새 파일, `README.md`, `CLAUDE.md`
-- [ ] 전체 검사, 아이폰 엔진, 320px, v9와 섞어 쓰기, 진짜 구글로 도쿄 확인
+- [x] `tests/towns.test.js` → `js/towns.js`: `pickTown(text, found)`, `findTowns(text, google)`
+- [x] `js/maps/google.js`: `townNames(text, box)`, `searchPlaces`의 기준 네모, `toResult`의 `box`, `showBox(box)`
+- [x] `js/route.js`·`js/store.js`: `destFromPlace`·`normalizeDest`·`dayMapView`의 `box`, `destLabel(dest)`
+- [x] 화면: `js/placeSearch.js`에 여행지 모양(하나면 바로, 여럿이면 지도 없는 목록), `js/app.js`의 여행지 칸·큰 카드·30일 갱신
+- [x] `e2e/fake-maps.js`와 `e2e/smoke.cjs`
+- [x] `sw.js` v10과 새 파일, `README.md`, `CLAUDE.md`
+- [x] 전체 검사, 아이폰 엔진, 320px, v9와 섞어 쓰기, 진짜 구글로 도쿄 확인
 - [ ] 화면 사진을 보내고 올려도 되는지 묻기

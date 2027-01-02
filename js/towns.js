@@ -97,8 +97,14 @@ export function pickTown(text, found) {
 
 const hangul = (text) => /[가-힣]/.test(text);
 
-/** 적은 그대로의 이름("오사카시"보다 "오사카"). 나라 이름은 뺀다: 화면에 따로 보인다 */
-const typedName = (text, place) => wordsOf(text).filter((w) => w !== place.country).join(" ") || place.name;
+/**
+ * 적은 그대로의 이름("오사카시"보다 "오사카"). 나라 이름은 뺀다: 화면에 따로 보인다.
+ * where: 구글은 적은 나라 이름으로 주소를 시작한다. "호주 시드니"의 답은 "호주 뉴사우스웨일스 주"이고 장소 정보의 나라는 오스트레일리아다
+ */
+function typedName(text, place, where = "") {
+  const [country] = where.split(" ");
+  return wordsOf(text).filter((w) => w !== place.country && w !== country).join(" ") || place.name;
+}
 
 /** 첫 답 가까이에 절반 넘게 모여 있으면 그 동네를 적은 것이다. 밥집이 먼저 나오면 동네 이름이 아니다 */
 function oneTown(places) {
@@ -116,7 +122,7 @@ export async function findTowns(text, google) {
   const town = pickTown(text, names);
   if (town) {
     const place = await google.placeDetails(town.placeId);
-    return { town: { ...place, name: hangul(text) ? typedName(text, place) : place.name } };
+    return { town: { ...place, name: hangul(text) ? typedName(text, place, town.where) : place.name } };
   }
   const places = await google.searchPlaces(text, { box: AROUND });
   if (!oneTown(places)) return { places };

@@ -59,6 +59,8 @@ const ANSWERS = {
   "tokyo": [["Tokyo", "일본", "administrative_area_level_1"], ["Tokyo", "도쿄도 일본", "colloquial_area"], ["Yokohama", "가나가와현 일본", "locality"], ["Meguro City", "도쿄도 일본", "locality"], ["Chuo City", "도쿄도 일본", "locality"]],
   "일본 도쿄": [["도쿄도", "일본", "administrative_area_level_1"], ["도쿄", "일본 도쿄도", "colloquial_area"], ["오쿠보", "일본 도쿄도 신주쿠구", "sublocality_level_2"], ["도다시", "일본 사이타마현", "locality"], ["미나토구", "일본 도쿄도", "locality"]],
   "베트남 다낭": [["다낭", "베트남 다낭 Hai Chau", "locality"], ["다낭", "베트남", "administrative_area_level_1"]],
+  "호주 시드니": [["시드니", "호주 뉴사우스웨일스 주", "colloquial_area"], ["시드니 올림픽 공원", "호주 뉴사우스웨일스 주", "locality"], ["록스", "호주 뉴사우스웨일스 주", "locality"], ["시드니 시", "호주 뉴사우스웨일스 주", "locality"], ["더 록", "호주 뉴사우스웨일스 주", "locality"]],
+  "터키 이스탄불": [["이스탄불", "터키 이스탄불 주", "locality"], ["이스탄불", "터키", "administrative_area_level_1"]],
   "뉴욕 맨해튼": [["맨해튼", "미국 뉴욕주 뉴욕", "sublocality_level_1"]],
   "도쿄 신주쿠": [["신주쿠구", "일본 도쿄도", "locality"], ["신주쿠", "일본 도쿄도 신주쿠구", "sublocality_level_2"]],
   "도쿄여행": [["도쿄도", "일본", "administrative_area_level_1"], ["도쿄", "일본 도쿄도", "colloquial_area"]],
