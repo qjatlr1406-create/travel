@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   distanceMeters, formatDistance, numberPins, GROUPS, GROUP_LABELS, GROUP_COLORS, GROUP_SOFT, categoryGroup, pickArea, pickCountry,
-  googlePlaceUrl, googleDirectionsUrl, searchBias, isStale, pinFromPlace, destFromPlace, dayMapView,
+  googlePlaceUrl, googleDirectionsUrl, searchBias, isStale, pinFromPlace, destFromPlace, destLabel, dayMapView,
 } from "../js/route.js";
 import { WISH } from "../js/items.js";
 
@@ -96,6 +96,14 @@ test("dayMapView: the day's pins in order, else the destination, else every pin 
   assert.equal(dayMapView(trip({ "2026-12-14": { notice: "", items: [item("b")] } }), "2026-12-14"), null);
 });
 
+test("dayMapView opens on the whole of a wide destination like 발리", () => {
+  const box = { south: -8.87, west: 114.43, north: -8.04, east: 115.72 };
+  const dest = { provider: "google", placeId: "d", name: "발리", lat: -8.41, lng: 115.19, box, fetchedAt: "2026-12-10T00:00:00.000Z" };
+  const t = trip({ "2026-12-14": { notice: "", items: [item("a", pin("a", HAKATA))] }, "2026-12-15": { notice: "", items: [] } }, dest);
+  assert.deepEqual(dayMapView(t, "2026-12-15"), { box });
+  assert.ok(dayMapView(t, "2026-12-14").route, "고정한 장소가 있는 날은 그 장소를 보여 준다");
+});
+
 test("dayMapView shows the wish list as numbered pins without a line", () => {
   const t = { ...trip({ "2026-12-14": { notice: "", items: [item("a", pin("a", HAKATA))] } }), wishes: [item("w", pin("w", CANAL), "shop"), item("x")] };
   assert.deepEqual(dayMapView(t, WISH), { route: [{ id: "w", n: 1, lat: CANAL.lat, lng: CANAL.lng, group: "shop" }], line: false });
@@ -176,4 +184,19 @@ test("destFromPlace keeps the country so the destination reads '후쿠오카시 
   assert.equal(destFromPlace(city, now).country, "일본");
   assert.equal("country" in destFromPlace({ ...city, country: "" }, now), false);
   assert.equal("country" in pinFromPlace({ ...city, country: "일본" }, now), false);
+});
+
+test("destFromPlace keeps the box of a wide place, pinFromPlace does not", () => {
+  const box = { south: -8.87, west: 114.43, north: -8.04, east: 115.72 };
+  const bali = { placeId: "b", name: "발리", lat: -8.41, lng: 115.19, country: "인도네시아", box };
+  const now = new Date("2026-12-10T00:00:00Z");
+  assert.deepEqual(destFromPlace(bali, now).box, box);
+  assert.equal("box" in destFromPlace({ ...bali, box: undefined }, now), false);
+  assert.equal("box" in pinFromPlace(bali, now), false);
+});
+
+test("destLabel reads '도쿄 · 일본', and a place that is its own country only once", () => {
+  assert.equal(destLabel({ name: "도쿄", country: "일본" }), "도쿄 · 일본");
+  assert.equal(destLabel({ name: "괌", country: "괌" }), "괌");
+  assert.equal(destLabel({ name: "후쿠오카시" }), "후쿠오카시");
 });

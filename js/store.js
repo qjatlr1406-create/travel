@@ -336,11 +336,20 @@ function normalizePin(p) {
   return { ...base, address: text(p.address), category: text(p.category), group: GROUPS.includes(p.group) ? p.group : "etc", area: text(p.area) };
 }
 
-/** 여행지. 나라 이름은 있을 때만 둔다("후쿠오카시 · 일본"). 틀리면 null */
+/** 넓은 곳의 네모. 날짜 변경선에 걸친 곳(피지)은 서쪽 숫자가 더 클 수 있다. 틀리면 null */
+function normalizeBox(b) {
+  if (!isObj(b)) return null;
+  const { south, west, north, east } = b;
+  const ok = inRange(south, -90, 90) && inRange(north, -90, 90) && south < north && inRange(west, -180, 180) && inRange(east, -180, 180);
+  return ok ? { south, west, north, east } : null;
+}
+
+/** 여행지. 나라 이름("도쿄 · 일본")과 넓은 곳의 네모는 있을 때만 둔다. 틀리면 null */
 function normalizeDest(p) {
   const base = normalizePlace(p);
   if (!base) return null;
-  return isStr(p.country) && p.country ? { ...base, country: p.country } : base;
+  const box = normalizeBox(p.box);
+  return { ...base, ...(isStr(p.country) && p.country && { country: p.country }), ...(box && { box }) };
 }
 
 /**

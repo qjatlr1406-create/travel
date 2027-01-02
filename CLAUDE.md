@@ -37,7 +37,7 @@
 | 가타카나 | `/katakana/` | `katakana:` | `katakana-v<n>` |
 
 ## 고쳐 올릴 때
-- `sw.js`의 `CACHE_VERSION`을 올린다(`v9` → `v10` …). 새 파일은 `FILES`에 넣는다.
+- `sw.js`의 `CACHE_VERSION`을 올린다(`v10` → `v11` …). 새 파일은 `FILES`에 넣는다.
 - 폰의 저장소(localStorage)는 `js/storage.js`에서만 쓴다.
 - 검사 네 개를 돌린다.
   ```bash
@@ -68,6 +68,12 @@
 - 날씨(Open-Meteo)는 `js/weather.js`에서만 부른다. 문제가 생기면 `js/config.js`의 `WEATHER_URL`을 비워 새 버전을 올린다. 날씨만 사라진다.
   - 예보를 보이는 화면에는 Open-Meteo.com 링크를 꼭 둔다(약관, CC BY 4.0).
   - 화면 시험은 흉내 낸 답(`e2e/smoke.cjs`의 `fakeWeather`)을 쓴다. 시험에서 진짜 주소를 부르지 않는다. 브라우저 창(context)을 새로 만드는 시험은 `fakeWeather`부터 건다.
+
+## 여행지 찾기(v10)
+설계는 `docs/superpowers/specs/2027-01-02-destination-city-design.md`.
+- 여행지는 가게처럼 찾지 않는다. 도시 이름 찾기(구글 자동 완성)의 답에서 `js/towns.js`의 `pickTown`이 고르고, 모르는 이름만 장소 검색에 묻는다. '도쿄'를 장소 검색에 물으면 스기나미구 주택가(도쿄도)가 나온다.
+- 고르는 규칙을 고칠 때는 `tests/town-answers.js`에 구글의 진짜 답을 더하고 시험부터 쓴다. 시험에서 구글을 부르지 않는다.
+- `dest.name`은 사용자가 적은 이름이다. 좌표를 다시 받아도 구글 이름으로 덮지 않는다. `dest.box`는 발리처럼 넓은 곳에만 있고, 지도를 처음 열 때 그 네모가 다 보인다.
 
 ## 올리기
 - 이 세션의 작업 브랜치에 먼저 올린다.

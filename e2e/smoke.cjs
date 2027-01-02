@@ -20,6 +20,8 @@ const DEVICES = [
 ];
 
 const seen = (page, text) => page.getByText(text, { exact: false }).first().waitFor({ timeout: 4000 });
+/** 앱은 올해가 아닌 기간 앞에 연도를 붙인다. 시험을 어느 해에 돌려도 맞게 */
+const dated = (year, text) => (new Date().getFullYear() === year ? text : `${year}.${text}`);
 
 /** 기간 달력에서 그 날짜가 보일 때까지 달을 넘기고 누른다 */
 async function tapDay(cal, date) {
@@ -79,13 +81,13 @@ async function listAndTripForm(page, tag) {
   await cal.waitFor();
   await tapDay(cal, "2027-02-15");
   await tapDay(cal, "2027-02-14");
-  assert.equal(await cal.locator(".range-text").innerText(), "2027.2.14(일) – 끝 날짜를 눌러 주세요");
+  assert.equal(await cal.locator(".range-text").innerText(), dated(2027, "2.14(일) – 끝 날짜를 눌러 주세요"));
   assert.ok(await cal.getByRole("button", { name: "완료" }).isDisabled(), "끝 날짜 전에는 [완료]를 못 누른다");
   await tapDay(cal, "2027-02-15");
-  assert.equal(await cal.locator(".range-text").innerText(), "2027.2.14(일) – 2.15(월) · 1박 2일");
+  assert.equal(await cal.locator(".range-text").innerText(), dated(2027, "2.14(일) – 2.15(월) · 1박 2일"));
   await cal.getByRole("button", { name: "완료" }).click();
   await cal.waitFor({ state: "detached" });
-  assert.equal(await page.locator("#trip-period .period-value").innerText(), "2027.2.14(일) – 2.15(월) · 1박 2일");
+  assert.equal(await page.locator("#trip-period .period-value").innerText(), dated(2027, "2.14(일) – 2.15(월) · 1박 2일"));
   await page.getByRole("button", { name: "저장" }).click();
   await page.waitForURL(/#\/trip\/[\w-]+/);
   await page.locator("h1", { hasText: "강릉 1박" }).waitFor();
@@ -95,7 +97,7 @@ async function listAndTripForm(page, tag) {
   const card = page.locator(".trip-card", { hasText: "강릉 1박" });
   await card.waitFor();
   assert.doesNotMatch(await card.innerText(), /국내|해외/);
-  assert.equal(await card.locator(".trip-period").innerText(), "2027.2.14(일) – 2.15(월) · 1박 2일");
+  assert.equal(await card.locator(".trip-period").innerText(), dated(2027, "2.14(일) – 2.15(월) · 1박 2일"));
   assert.match(await card.locator(".hero-count").innerText(), /^D-\d+$/);
   assert.equal(await card.locator(".hero-shared").count(), 0, "같이 보지 않는 여행에는 알약이 없다");
   assert.match(await page.locator(".today-line").innerText(), /^\d{1,2}월 \d{1,2}일 \([일월화수목금토]\)$/);
@@ -361,7 +363,7 @@ async function backupRestore(page, context, tag) {
 // ---- 홈 화면 앱과 오프라인: 앱 파일을 폰에 보관해 두고, 인터넷 없이 열어도 목록과 일정이 보인다 ----
 const NEW_FILES = [
   "js/route.js", "js/config.js", "js/ui.js", "js/mapPanel.js", "js/placeSearch.js", "js/maps/google.js", "js/timeWheel.js",
-  "js/rangeCalendar.js", "js/dragSort.js",
+  "js/rangeCalendar.js", "js/dragSort.js", "js/towns.js",
   "js/sync/merge.js", "js/sync/state.js", "js/sync/seal.js", "js/sync/client.js", "js/sync/view.js",
 ];
 
@@ -658,7 +660,7 @@ async function pinnedTimeline(page, context, tag) {
   await seed(context, fukuokaTrip());
   await page.goto(new URL("#/trip/t2", BASE).href);
   await card(page, "캐널시티 하카타").waitFor();
-  assert.match(await page.locator(".trip-dates").innerText(), /^12\.14\(월\) – 12\.16\(수\)( · (D-\d+|여행 중))?$/);
+  assert.match(await page.locator(".trip-dates").innerText(), /^(2026\.)?12\.14\(월\) – 12\.16\(수\)( · (D-\d+|여행 중))?$/);
   assert.equal(await page.getByRole("link", { name: "여행 설정" }).innerText(), "설정");
   assert.equal(await page.locator(".notice svg").count(), 1, "안내 상자 앞에 ⓘ 아이콘");
 
@@ -829,7 +831,7 @@ async function oldDomestic(page, context, tag) {
   await page.locator(".map-message", { hasText: "여행지를 정하거나 장소를 추가하면 지도가 보여요" }).getByRole("link", { name: "여행지 정하기" }).click();
   const dest = page.locator("fieldset.dest-field");
   await searchFor(dest, "후쿠오카");
-  await dest.locator(".place-result").first().click();
+  await dest.locator(".pinned-place", { hasText: "후쿠오카 · 일본" }).waitFor();
   await page.getByRole("button", { name: "저장", exact: true }).click();
   await page.waitForFunction((c) => document.querySelector(".map-area [data-center]")?.dataset.center === c,
     `${FUKUOKA_CITY.lat},${FUKUOKA_CITY.lng}`);
@@ -843,7 +845,7 @@ async function oldDomestic(page, context, tag) {
   // 다시 열어도 그대로 있다
   await page.reload();
   await card(page, "하카타역").waitFor();
-  assert.deepEqual((await storedTrips(page)).map((t) => [t.id, t.name, t.dest?.name ?? null]), [["k1", "강릉 여행", "후쿠오카시"], ["k2", "부산 여행", null]]);
+  assert.deepEqual((await storedTrips(page)).map((t) => [t.id, t.name, t.dest?.name ?? null]), [["k1", "강릉 여행", "후쿠오카"], ["k2", "부산 여행", null]]);
 }
 
 // ---- 가고 싶은 곳: 날짜를 안 정한 곳을 모아 두고, 정해지면 Day로 옮긴다 ----
@@ -1384,7 +1386,7 @@ async function otherPhone(context, tag, { standalone = false } = {}) {
 const storedTrips = async (page) => JSON.parse(await page.evaluate(() => localStorage.getItem("travel-app:v2"))).trips;
 
 // ---- 여행 기간 달력 ----
-// p1: 올해가 아닌 여행(2027.2.14~15), 2.15에 일정이 하나 있다
+// p1: 이번 달이 아닌 여행(2027.2.14~15), 2.15에 일정이 하나 있다
 const PERIOD_TRIP = {
   version: 2,
   lastTripId: null,
@@ -1421,9 +1423,9 @@ async function tripPeriod(page, context, tag) {
 
   // 시작 → 끝: 위 글자, 사이 칸, 눌린 표시, 일요일 빨강·토요일 파랑
   await tapDay(cal, "2026-12-14");
-  assert.equal(await rangeText.innerText(), "12.14(월) – 끝 날짜를 눌러 주세요");
+  assert.equal(await rangeText.innerText(), dated(2026, "12.14(월) – 끝 날짜를 눌러 주세요"));
   await tapDay(cal, "2026-12-16");
-  assert.equal(await rangeText.innerText(), "12.14(월) – 12.16(수) · 2박 3일");
+  assert.equal(await rangeText.innerText(), dated(2026, "12.14(월) – 12.16(수) · 2박 3일"));
   assert.deepEqual(await cal.locator(".cal-day.in-range").evaluateAll((els) => els.map((el) => el.dataset.date)), ["2026-12-15"]);
   const day14 = cal.locator('.cal-day[data-date="2026-12-14"]');
   assert.equal(await day14.getAttribute("aria-label"), "12월 14일");
@@ -1445,7 +1447,7 @@ async function tripPeriod(page, context, tag) {
   await page.screenshot({ path: path.join(SHOTS, `${tag}-period.png`) });
   await done.click();
   await cal.waitFor({ state: "detached" });
-  assert.equal(await periodValue.innerText(), "12.14(월) – 12.16(수) · 2박 3일");
+  assert.equal(await periodValue.innerText(), dated(2026, "12.14(월) – 12.16(수) · 2박 3일"));
 
   // 같은 날을 두 번 누르면 당일치기. [취소]하면 원래 기간 그대로
   await page.locator("#trip-period").click();
@@ -1453,10 +1455,10 @@ async function tripPeriod(page, context, tag) {
   assert.equal(await cal.locator(".cal-title").innerText(), "2026년 12월");
   await tapDay(cal, "2026-12-20");
   await tapDay(cal, "2026-12-20");
-  assert.equal(await rangeText.innerText(), "12.20(일) · 당일치기");
+  assert.equal(await rangeText.innerText(), dated(2026, "12.20(일) · 당일치기"));
   await cal.getByRole("button", { name: "취소" }).click();
   await cal.waitFor({ state: "detached" });
-  assert.equal(await periodValue.innerText(), "12.14(월) – 12.16(수) · 2박 3일");
+  assert.equal(await periodValue.innerText(), dated(2026, "12.14(월) – 12.16(수) · 2박 3일"));
 
   // 판 바깥(어두운 곳)을 눌러도 [취소]와 같다
   await page.locator("#trip-period").click();
@@ -1464,11 +1466,11 @@ async function tripPeriod(page, context, tag) {
   await tapDay(cal, "2026-12-21");
   await tapOutside(page, cal);
   await cal.waitFor({ state: "detached", timeout: 2000 });
-  assert.equal(await periodValue.innerText(), "12.14(월) – 12.16(수) · 2박 3일");
+  assert.equal(await periodValue.innerText(), dated(2026, "12.14(월) – 12.16(수) · 2박 3일"));
 
-  // 올해가 아닌 여행의 설정: 달력이 그 여행의 달에서 열린다
+  // 저장된 여행의 설정: 달력이 그 여행의 달에서 열린다
   await page.goto(new URL("#/trip/p1/edit", BASE).href);
-  assert.equal(await periodValue.innerText(), "2027.2.14(일) – 2.15(월) · 1박 2일");
+  assert.equal(await periodValue.innerText(), dated(2027, "2.14(일) – 2.15(월) · 1박 2일"));
   await page.locator("#trip-period").click();
   await cal.waitFor();
   assert.equal(await cal.locator(".cal-title").innerText(), "2027년 2월");
@@ -2399,10 +2401,9 @@ async function tripDestination(page, context, tag) {
   assert.equal(await dest.locator("legend").innerText(), "여행지 (선택)");
   assert.match(await dest.innerText(), /지도를 처음 열 위치예요\. 장소를 검색할 때도 이 근처부터 찾아요\./);
 
-  // 도시를 검색해 고른다. 이때 지도를 처음 불러와도 적어 둔 이름은 그대로다
+  // 도시 이름을 적고 검색하면 바로 정해진다. 이때 지도를 처음 불러와도 적어 둔 이름은 그대로다
   await searchFor(dest, "후쿠오카");
-  await dest.locator(".place-result").first().click();
-  await dest.locator(".pinned-place", { hasText: "후쿠오카시 · 일본" }).waitFor({ timeout: 4000 });
+  await dest.locator(".pinned-place", { hasText: "후쿠오카 · 일본" }).waitFor({ timeout: 4000 });
   assert.doesNotMatch(await dest.innerText(), /📍/u, "그림 문자 대신 선 아이콘");
   assert.equal(await page.locator("#trip-name").inputValue(), "후쿠오카 가족여행");
   await assertTapTargets(page, ".dest-field .pinned-place button");
@@ -2427,7 +2428,7 @@ async function tripDestination(page, context, tag) {
     window.__fakeMaps.holdDetails = new Promise((resolve) => { window.__releaseDetails = resolve; });
   });
   await page.goto(new URL("#/trip/t3", BASE).href);
-  await page.waitForFunction(() => window.__fakeMaps.details.length === 1);
+  await page.waitForFunction((id) => window.__fakeMaps.details.at(-1) === id, HAKATA.placeId);
   await page.getByRole("link", { name: "여행 설정" }).click();
   await page.locator("#trip-name").fill("후쿠오카 지도 2");
   await page.evaluate(() => window.__releaseDetails());
@@ -2448,6 +2449,96 @@ async function tripDestination(page, context, tag) {
   const t3 = await page.evaluate(() => JSON.parse(localStorage.getItem("travel-app:v2")).trips.find((t) => t.id === "t3"));
   assert.equal(t3.dest, null);
   assert.equal(t3.name, "후쿠오카 지도 2");
+}
+
+// ---- 여행지 찾기: 도시는 한 번에 정해지고, 어디인지 모를 때만 고른다 (가짜 지도) ----
+async function townSearch(page, context, tag) {
+  await seed(context, mapTrips());
+  await page.goto(new URL("#/new", BASE).href);
+  const dest = page.locator("fieldset.dest-field");
+  const save = page.getByRole("button", { name: "저장", exact: true });
+  const picked = (text) => dest.locator(".pinned-name").getByText(text, { exact: true }).waitFor();
+  const change = () => dest.getByRole("button", { name: "바꾸기" }).click();
+  const asked = () => page.evaluate(() => {
+    const { towns, details, searches, created } = window.__fakeMaps;
+    return { towns, details, searches: searches.map((q) => q.query), created };
+  });
+  await page.locator("#trip-name").fill("봄 여행");
+  await pickPeriod(page, "2027-03-01", "2027-03-03");
+
+  // '도쿄': 구글의 첫 답은 도쿄도지만 도시 도쿄로 바로 정해진다. 고를 목록도, 도쿄 안을 가리키는 작은 지도도 없다
+  await searchFor(dest, "도쿄", "enter");
+  await picked("도쿄 · 일본");
+  assert.equal(await dest.locator(".place-result, .mini-map-box").count(), 0);
+  assert.deepEqual(await asked(), { towns: ["도쿄"], details: ["ChIJtokyo"], searches: [], created: 0 });
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-town.png`) });
+
+  // 이름이 같은 곳이 여기저기 있으면 이름과 주소를 보고 고른다. 번호도 지도도 없다
+  await change();
+  await dest.getByText("원하는 곳이 안 나오면 나라 이름을 같이 적어 보세요.").waitFor();
+  await searchFor(dest, "사파");
+  await dest.getByText("맞는 곳을 고르세요. 없으면 나라 이름을 같이 적어 보세요.").waitFor();
+  assert.deepEqual(await dest.locator(".place-result").allInnerTexts(),
+    ["사파\n필리핀 바탄 사멀 사파", "사파 IV\n필리핀 카비테 로사리오 사파 IV", "Sa Pa\n베트남 라오까이 Sa Pa"]);
+  assert.equal(await dest.locator(".mini-map-box").count(), 0);
+  assert.ok(await dest.getByText("Google 지도", { exact: true }).isVisible(), "지도 없이 구글의 장소를 보이면 출처를 적는다");
+  await assertTapTargets(page, ".dest-field .place-result");
+  await page.screenshot({ path: path.join(SHOTS, `${tag}-town-list.png`) });
+  await dest.locator(".place-result", { hasText: "베트남" }).click();
+  await picked("Sa Pa · 베트남");
+
+  // 답이 밥집 하나뿐이면 그 이름의 도시가 아닐 수 있으니 바로 정하지 않는다
+  await change();
+  await searchFor(dest, "이치란");
+  await dest.locator(".place-result", { hasText: "이치란 본점" }).waitFor();
+  assert.equal(await dest.locator(".pinned-place").count(), 0);
+
+  // 구글이 도시로 모르는 이름도 명소가 한 동네에 모여 있으면 그 동네로 정해진다
+  await searchFor(dest, "호이안");
+  await picked("호이안 · 베트남");
+
+  // 도시 이름 찾기만 안 되면 장소 검색으로 찾는다
+  await change();
+  await page.evaluate(() => { window.__fakeMaps.townsFail = true; });
+  await searchFor(dest, "하카타역");
+  await picked("하카타역 · 일본");
+  await page.evaluate(() => { window.__fakeMaps.townsFail = false; });
+
+  // 찾지 못하면 어떻게 적어야 하는지 알려 준다. 고르기 전에는 앞서 정한 곳이 그대로다
+  await change();
+  await searchFor(dest, "없는곳");
+  await dest.getByText("찾는 곳이 없어요. 나라 이름을 같이 적거나 영어로 적어 보세요.").waitFor();
+  await searchFor(dest, "오류");
+  await dest.getByText("검색하지 못했어요. 인터넷 연결을 확인해 주세요.").waitFor();
+
+  // 넓은 곳은 지도를 처음 열 때 전체가 보인다
+  await searchFor(dest, "발리");
+  await picked("발리 · 인도네시아");
+  await save.click();
+  await page.waitForURL(/#\/trip\/[\w-]+$/);
+  await page.waitForFunction(() => document.querySelector(".map-area [data-box]")?.dataset.box === "-8.87,114.43,-8.04,115.72");
+
+  // 도시로 바꾸면 도시 가운데를 보여 준다
+  await page.getByRole("link", { name: "여행 설정" }).click();
+  await change();
+  await searchFor(dest, "오사카");
+  await picked("오사카 · 일본");
+  await save.click();
+  await page.waitForFunction(() => document.querySelector(".map-area [data-center]")?.dataset.center === "34.6937,135.5023");
+  assert.equal(await page.locator(".map-area [data-box]").count(), 0);
+
+  // 30일이 지나 좌표를 다시 받아도 적은 이름이 구글 이름(오사카시)으로 바뀌지 않는다
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem("travel-app:v2"));
+    for (const trip of data.trips) if (trip.name === "봄 여행") trip.dest.fetchedAt = new Date(Date.now() - 40 * 86400000).toISOString();
+    localStorage.setItem("travel-app:v2", JSON.stringify(data));
+  });
+  await page.reload();
+  const today = new Date().toISOString().slice(0, 10);
+  await page.waitForFunction((day) =>
+    JSON.parse(localStorage.getItem("travel-app:v2")).trips.find((t) => t.name === "봄 여행").dest.fetchedAt.startsWith(day), today);
+  const { dest: again } = (await storedTrips(page)).find((t) => t.name === "봄 여행");
+  assert.deepEqual([again.name, again.country, again.placeId], ["오사카", "일본", "ChIJosaka"]);
 }
 
 // ---- 여행 목록: 가까운 여행 큰 카드, 남은 날, 지난 여행 ----
@@ -3770,6 +3861,7 @@ const SCENARIOS = [
   ["지도가 없을 때", mapFallbacks, { fakeMaps: true }],
   ["장소 검색", placeSearchFlow, { fakeMaps: true }],
   ["여행지", tripDestination, { fakeMaps: true }],
+  ["여행지 찾기", townSearch, { fakeMaps: true }],
   ["좁은 폰", narrowPhone, { fakeMaps: true }],
   ["오프라인", offlineApp],
   ["저장이 막힌 브라우저", blockedStorage],

@@ -1,14 +1,14 @@
 // 구글 지도와 장소 검색. 앱은 이 파일이 내보내는 함수만 부른다.
 // (다음 단계의 카카오 지도도 같은 모양의 파일로 붙이고, 화면 테스트는 이 파일을 가짜로 바꿔 끼운다.)
 // 이 파일은 불러올 때 window·document를 건드리지 않는다. 구글 스크립트는 loadMaps를 부를 때 처음 받는다.
-import { categoryGroup, pickArea, pickCountry, GROUP_LABELS, GROUP_COLORS } from "../route.js";
+import { categoryGroup, distanceMeters, pickArea, pickCountry, GROUP_LABELS, GROUP_COLORS } from "../route.js";
 
-const FIELDS = ["id", "displayName", "formattedAddress", "location", "types", "primaryType", "primaryTypeDisplayName", "addressComponents"];
+const FIELDS = ["id", "displayName", "formattedAddress", "location", "viewport", "types", "primaryType", "primaryTypeDisplayName", "addressComponents"];
 const TIMEOUT_MS = 10000;
 const CALLBACK = "__travelMapsReady";
 
 let loading = null; // 불러오는 중이거나 다 불러온 약속(실패하면 비워서 다시 시도할 수 있게)
-let lib = null; // { Map, OverlayView, Polyline, LatLngBounds, SymbolPath, Place }
+let lib = null; // { Map, OverlayView, Polyline, LatLngBounds, SymbolPath, Place, AutocompleteSuggestion }
 let authFailed = false;
 let scriptOnTheWay = false; // 구글 스크립트를 받는 중(10초를 넘겨 기다리기를 그만둔 뒤에도 늦게 올 수 있다)
 let waiting = null; // 지금 기다리는 loadMaps: { arrive, error }
@@ -37,10 +37,10 @@ function arrived() {
 }
 
 async function importAll() {
-  const [{ Map, OverlayView, Polyline }, { LatLngBounds, SymbolPath }, { Place }] = await Promise.all([
+  const [{ Map, OverlayView, Polyline }, { LatLngBounds, SymbolPath }, { Place, AutocompleteSuggestion }] = await Promise.all([
     google.maps.importLibrary("maps"), google.maps.importLibrary("core"), google.maps.importLibrary("places"),
   ]);
-  lib = { Map, OverlayView, Polyline, LatLngBounds, SymbolPath, Place };
+  lib = { Map, OverlayView, Polyline, LatLngBounds, SymbolPath, Place, AutocompleteSuggestion };
 }
 
 /** 구글 지도 스크립트를 한 번만 불러온다. 실패하면 err.reason이 "nokey" | "auth" | "error" | "timeout"이다. */
@@ -172,6 +172,10 @@ export function mountMap(el, { onPinTap } = {}) {
       map.setCenter(latLng(center));
       map.setZoom(zoom);
     },
+    /** 넓은 여행지(발리, 괌) 전체가 보이게 맞춘다 */
+    showBox(box) {
+      map.fitBounds(box, 0);
+    },
     /** 핀은 그리지 않고 points가 모두 보이게 맞춘다(여행지가 없는 빈 날에 여행 전체 장소) */
     fitPoints(points) {
       if (points.length === 1) {
@@ -194,10 +198,24 @@ export function mountMap(el, { onPinTap } = {}) {
   };
 }
 
+const WIDE_M = 40000;
+
+/** 도시보다 넓은 곳(발리, 괌, 스위스)의 네모. 도시와 작은 곳은 가운데를 크게 보여 주면 되므로 null */
+function wideBox({ types, country, viewport }) {
+  const city = types.includes("locality") || types.includes("colloquial_area")
+    || country === "홍콩" || (country === "대만" && !types.includes("country")); // 구글은 가오슝을 주처럼 준다. 그 네모에는 남중국해까지 들어 있다
+  if (city || !viewport) return null;
+  const { south, west, north, east } = viewport.toJSON();
+  return distanceMeters({ lat: south, lng: west }, { lat: north, lng: east }) > WIDE_M ? { south, west, north, east } : null;
+}
+
 /** 구글 Place 객체를 앱이 쓰는 장소 모양으로 바꾼다 */
 export function toResult(place) {
-  const group = categoryGroup(place.primaryType ?? undefined, place.types ?? []);
+  const types = place.types ?? [];
+  const group = categoryGroup(place.primaryType ?? undefined, types);
   const components = (place.addressComponents ?? []).map((c) => ({ text: c.longText ?? "", types: c.types ?? [] }));
+  const country = pickCountry(components);
+  const box = wideBox({ types, country, viewport: place.viewport });
   return {
     placeId: place.id,
     name: place.displayName ?? "",
@@ -207,7 +225,8 @@ export function toResult(place) {
     category: place.primaryTypeDisplayName || GROUP_LABELS[group],
     group,
     area: pickArea(components),
-    country: pickCountry(components),
+    country: types.includes("country") ? "" : country, // 나라를 여행지로 고르면 이름이 곧 나라다
+    ...(box && { box }),
   };
 }
 
@@ -216,15 +235,25 @@ export function toResults(places) {
   return (places ?? []).filter((place) => place?.location).map(toResult);
 }
 
-/** 이름으로 장소를 찾는다(최대 5개). bias = { center, radiusM } | null */
+/** 이름으로 장소를 찾는다(최대 5개). bias = { center, radiusM } | { box } | null */
 export async function searchPlaces(query, bias) {
   const request = { textQuery: query, fields: FIELDS, language: "ko", maxResultCount: 5 };
-  if (bias) request.locationBias = { center: bias.center, radius: bias.radiusM };
+  if (bias) request.locationBias = bias.box ?? { center: bias.center, radius: bias.radiusM };
   const { places } = await lib.Place.searchByText(request);
   return toResults(places);
 }
 
-/** place_id로 장소 정보를 다시 받는다(30일 갱신) */
+/** 도시·지역 이름만 찾는다(최대 5개, 좌표는 없다). 가게 찾기(searchPlaces)에는 나오지 않는 도시 '도쿄'가 여기에는 있다 */
+export async function townNames(text, box) {
+  const { suggestions } = await lib.AutocompleteSuggestion.fetchAutocompleteSuggestions({
+    input: text, language: "ko", includedPrimaryTypes: ["(regions)"], locationBias: box,
+  });
+  return suggestions.flatMap(({ placePrediction: p }) => (p
+    ? [{ placeId: p.placeId, name: p.mainText?.text ?? "", where: p.secondaryText?.text ?? "", types: p.types ?? [] }]
+    : []));
+}
+
+/** place_id로 장소 정보를 받는다(고른 여행지, 30일 갱신) */
 export async function placeDetails(placeId) {
   const place = new lib.Place({ id: placeId, requestedLanguage: "ko" });
   await place.fetchFields({ fields: FIELDS });

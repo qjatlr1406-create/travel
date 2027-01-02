@@ -137,12 +137,15 @@ export function pinFromPlace(place, now) {
 }
 
 export function destFromPlace(place, now) {
-  const { placeId, name, lat, lng, country } = place;
-  return { provider: "google", placeId, name, lat, lng, ...(country && { country }), fetchedAt: new Date(now).toISOString() };
+  const { placeId, name, lat, lng, country, box } = place;
+  return { provider: "google", placeId, name, lat, lng, ...(country && { country }), ...(box && { box }), fetchedAt: new Date(now).toISOString() };
 }
 
+/** "도쿄 · 일본". 괌처럼 이름이 곧 나라면 한 번만 */
+export const destLabel = ({ name, country }) => (country && country !== name ? `${name} · ${country}` : name);
+
 /**
- * 그날 큰 지도에 보여 줄 것: 그날 고정한 장소(번호와 점선. 가고 싶은 곳은 순서가 없으니 번호만) → 없으면 여행지 가운데 →
+ * 그날 큰 지도에 보여 줄 것: 그날 고정한 장소(번호와 점선. 가고 싶은 곳은 순서가 없으니 번호만) → 없으면 여행지 가운데(넓은 곳은 전체) →
  * 여행지도 없으면 여행 전체의 고정 장소가 모두 보이게(그리지는 않는다) → 아무것도 없으면 null
  */
 export function dayMapView(trip, date) {
@@ -152,6 +155,7 @@ export function dayMapView(trip, date) {
     ? [{ id: item.id, n: nums[i], lat: item.pin.lat, lng: item.pin.lng, group: item.category }] // 번호 색은 일정의 카테고리 색
     : []));
   if (route.length) return { route, ...(date === WISH && { line: false }) };
+  if (trip.dest?.box) return { box: trip.dest.box };
   if (trip.dest) return { center: { lat: trip.dest.lat, lng: trip.dest.lng } };
   const fit = tripPins(trip).map(({ lat, lng }) => ({ lat, lng }));
   return fit.length ? { fit } : null;

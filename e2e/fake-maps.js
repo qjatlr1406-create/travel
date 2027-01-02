@@ -1,13 +1,31 @@
 // 화면 테스트용 가짜 지도. js/maps/google.js와 같은 함수를 내보낸다(구글에 접속하지 않는다).
 // 시험은 window.__fakeMaps.fail = null | "error" | "auth" | "timeout"으로 실패를 고르고,
-// 기록(created: 만든 지도 수, searches: [{ query, bias }], details: [placeId])을 읽는다.
+// 기록(created: 만든 지도 수, searches: [{ query, bias }], towns: [글자], details: [placeId])을 읽는다.
 // holdDetails·holdSearch에 약속을 넣으면 placeDetails·searchPlaces가 그 약속이 끝날 때까지 기다린다(받는 중인 때를 시험하려고).
+// townsFail을 켜면 도시 이름 찾기(townNames)만 실패한다.
 // arrive()는 기다리기를 그만둔 뒤에 구글 스크립트가 늦게 도착한 것처럼 알린다.
 const log = (window.__fakeMaps ??= {});
 log.fail ??= null;
 log.created ??= 0;
 log.searches ??= [];
+log.towns ??= [];
 log.details ??= [];
+
+// 도시 이름 찾기의 답. 진짜 구글처럼 '도쿄'의 첫 답은 도쿄도다
+const AREA = "administrative_area_level_1";
+const TOWNS = {
+  "도쿄": [["ChIJtokyoto", "도쿄도", "일본", AREA], ["ChIJtokyo", "도쿄", "일본 도쿄도", "colloquial_area"], ["ChIJtoda", "도다시", "일본 사이타마현", "locality"]],
+  "후쿠오카": [["ChIJfukuoka", "후쿠오카시", "일본 후쿠오카현", "locality"], ["ChIJfukuokaken", "후쿠오카현", "일본", AREA]],
+  "오사카": [["ChIJosaka", "오사카시", "일본 오사카부", "locality"], ["ChIJosakafu", "오사카부", "일본", AREA]],
+  "발리": [["ChIJbali", "발리", "인도네시아", AREA], ["ChIJbaligaon", "발리 가언", "인도 Assam", "locality"]],
+};
+const town = (placeId, name, lat, lng, country, more) => ({ placeId, name, address: `${country} ${name}`, lat, lng, category: "기타", group: "etc", area: "", country, ...more });
+const TOWN_PLACES = [
+  town("ChIJtokyo", "도쿄", 35.6804, 139.769, "일본"),
+  town("ChIJtokyoto", "도쿄도", 35.6764, 139.65, "일본"),
+  town("ChIJosaka", "오사카시", 34.6937, 135.5023, "일본"),
+  town("ChIJbali", "발리", -8.4095, 115.1889, "인도네시아", { box: { south: -8.87, west: 114.43, north: -8.04, east: 115.72 } }),
+];
 
 const PLACES = {
   "하카타역": [
@@ -27,6 +45,17 @@ const PLACES = {
   // 띄어쓰기 없는 아주 긴 글자(분류·주소)도 시트를 옆으로 밀지 않는지 보려고
   "긴이름": [
     { placeId: "ChIJlong", name: "博多阪急デパ地下スイーツお惣菜フロア特設会場", address: "FukuokaPrefectureFukuokaCityHakataWardHakataekichuogai1-1HakataHankyuB1F", lat: 33.5899, lng: 130.4203, category: "DepartmentStoreFoodHallSweetsAndDelicatessenFloor", group: "shop", area: "HakataWardFukuokaCityFukuokaPrefecture", country: "일본" },
+  ],
+  // 도시 이름 찾기에 없는 도시: 그곳의 명소만 나온다
+  "호이안": [
+    { placeId: "ChIJbridge", name: "Japanese Bridge", address: "베트남 다낭 호이안", lat: 15.8771, lng: 108.326, category: "관광 명소", group: "sight", area: "호이안", country: "베트남" },
+    { placeId: "ChIJnight", name: "호이안 야시장", address: "베트남 다낭 호이안 Nguyễn Hoàng", lat: 15.8761, lng: 108.3266, category: "시장", group: "shop", area: "호이안", country: "베트남" },
+  ],
+  // 이름이 같은 곳이 멀리 떨어져 있다
+  "사파": [
+    { placeId: "ChIJsapa1", name: "사파", address: "필리핀 바탄 사멀 사파", lat: 14.758, lng: 120.543, category: "기타", group: "etc", area: "사멀", country: "필리핀" },
+    { placeId: "ChIJsapa2", name: "사파 IV", address: "필리핀 카비테 로사리오 사파 IV", lat: 14.415, lng: 120.85, category: "기타", group: "etc", area: "로사리오", country: "필리핀" },
+    { placeId: "ChIJsapa3", name: "Sa Pa", address: "베트남 라오까이 Sa Pa", lat: 22.34, lng: 103.856, category: "기타", group: "etc", area: "Sa Pa", country: "베트남" },
   ],
   "없는곳": [],
 };
@@ -83,11 +112,19 @@ export function mountMap(el, { onPinTap } = {}) {
     showArea(center) {
       el.dataset.center = `${center.lat},${center.lng}`;
       delete el.dataset.fit;
+      delete el.dataset.box;
       viewport = around(center.lat, center.lng);
+    },
+    showBox(box) {
+      el.dataset.box = `${box.south},${box.west},${box.north},${box.east}`;
+      delete el.dataset.center;
+      delete el.dataset.fit;
+      viewport = { ...box };
     },
     fitPoints(points) {
       el.dataset.fit = points.map((p) => `${p.lat},${p.lng}`).join(";");
       delete el.dataset.center;
+      delete el.dataset.box;
       viewport = around(points[0].lat, points[0].lng);
     },
     focusPin(id) {
@@ -109,10 +146,17 @@ export async function searchPlaces(query, bias) {
   return structuredClone(PLACES[query.trim()] ?? []);
 }
 
+export async function townNames(text) {
+  log.towns.push(text);
+  await Promise.resolve();
+  if (log.townsFail || text === "오류") throw fail("error");
+  return (TOWNS[text.trim()] ?? []).map(([placeId, name, where, type]) => ({ placeId, name, where, types: [type, "political", "geocode"] }));
+}
+
 export async function placeDetails(placeId) {
   log.details.push(placeId);
   await (log.holdDetails ?? Promise.resolve());
-  const found = Object.values(PLACES).flat().find((p) => p.placeId === placeId);
+  const found = [...TOWN_PLACES, ...Object.values(PLACES).flat()].find((p) => p.placeId === placeId);
   if (!found) throw fail("error");
   return structuredClone(found);
 }

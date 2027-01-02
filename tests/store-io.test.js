@@ -119,6 +119,20 @@ test("importJson keeps a destination's country and drops one that is not text", 
   assert.deepEqual(importJson(v2With({}, { dest: { ...dest, country: 3 } })).trips[0].dest, dest);
 });
 
+test("importJson keeps the box of a wide destination and drops a broken one", () => {
+  const dest = { provider: "google", placeId: "d", name: "발리", lat: -8.41, lng: 115.19, fetchedAt: "2026-12-10T00:00:00.000Z" };
+  const box = { south: -8.87, west: 114.43, north: -8.04, east: 115.72 };
+  const read = (value) => importJson(v2With({}, { dest: { ...dest, box: value } })).trips[0].dest;
+  assert.deepEqual(read(box), { ...dest, box });
+  assert.deepEqual(read({ ...box, name: "덤" }), { ...dest, box }, "모르는 칸은 버린다");
+  // 피지처럼 날짜 변경선에 걸친 곳은 서쪽 숫자가 더 크다
+  const fiji = { south: -20.7, west: 176.8, north: -12.4, east: -178.2 };
+  assert.deepEqual(read(fiji).box, fiji);
+  for (const bad of ["발리", [1, 2, 3, 4], { ...box, north: undefined }, { ...box, east: 200 }, { ...box, south: -8, north: -9 }, { ...box, west: NaN }]) {
+    assert.deepEqual(read(bad), dest, JSON.stringify(bad));
+  }
+});
+
 test("importJson keeps a domestic trip saved by an older version and reads it like any other trip", () => {
   const place = { place: "안목해변 & 카페 #1", memo: "주차는 뒤쪽" };
   const [trip] = importJson(v2With(place, { name: "강릉", region: "domestic" })).trips;

@@ -13,12 +13,12 @@ import { WISH, itemsOn, allItems } from "./items.js";
 import { load, save, reload, openStorage, loadWeather, saveWeather } from "./storage.js";
 import {
   numberPins, distanceMeters, formatDistance, googlePlaceUrl, googleDirectionsUrl, GROUPS, GROUP_LABELS, GROUP_COLORS, GROUP_SOFT,
-  pinFromPlace, destFromPlace, searchBias, tripPins, dayMapView,
+  pinFromPlace, destFromPlace, destLabel, searchBias, tripPins, dayMapView,
 } from "./route.js";
 import { h, icon, linkParts, openSheet, closeOnOutsideTap, toast } from "./ui.js";
 import { mapsStatus, ensureMaps, retryMaps, onMapsChange, mainMap } from "./mapPanel.js";
 import { placeDetails } from "./maps/google.js";
-import { placeSearch, miniMapBox, metaOf } from "./placeSearch.js";
+import { placeSearch, townSearch, miniMapBox, metaOf } from "./placeSearch.js";
 import { pickTime } from "./timeWheel.js";
 import { pickRange } from "./rangeCalendar.js";
 import { enableDragSort } from "./dragSort.js";
@@ -216,7 +216,7 @@ function heroArt() {
 function heroCard(trip, today) {
   const left = tripCountdown(trip, today);
   const [count, sub] = left.kind === "during" ? ["여행 중", `${left.dayNo}일째`] : [`D-${left.days}`, `떠나기까지 ${left.days}일`];
-  const dest = trip.dest ? [trip.dest.name, trip.dest.country].filter(Boolean).join(" · ") : "";
+  const dest = trip.dest && destLabel(trip.dest);
   return h("a", { class: "trip-card hero", href: `#/trip/${trip.id}` },
     h("div", { class: "hero-band" },
       heroArt(),
@@ -300,18 +300,14 @@ function destEditor(dest) {
         h("div", { class: "pinned-top" },
           h("span", { class: "pinned-icon" }, icon("pin", 20)),
           h("div", { class: "pinned-text" },
-            h("div", { class: "pinned-name" }, [current.name, current.country].filter(Boolean).join(" · ")))),
+            h("div", { class: "pinned-name" }, destLabel(current)))),
         h("div", { class: "pinned-actions" },
           canSearch && h("button", { class: "pinned-btn primary", type: "button", onClick: () => show(true) }, "바꾸기"),
           h("button", { class: "pinned-btn", type: "button", onClick: () => set(null) }, "지우기"))));
     } else if (!canSearch) {
       body.replaceChildren(h("p", { class: "hint" }, "인터넷이 연결되면 여행지를 고를 수 있어요."));
     } else {
-      body.replaceChildren(placeSearch({
-        // 칸 제목 "여행지 (선택)"이 바로 위에 있으니 검색 칸 이름은 화면 읽기 프로그램에만
-        label: "여행지 검색", labelClass: "visually-hidden", placeholder: "도시 이름 (예: 후쿠오카)",
-        onPick: (place) => set(destFromPlace(place, new Date())),
-      }));
+      body.replaceChildren(townSearch({ again: searching, onPick: (place) => set(destFromPlace(place, new Date())) }));
     }
   }
   show();
@@ -600,7 +596,8 @@ function updateMap(trip, date) {
     return;
   }
   handle.showRoute([]);
-  if (view.center) handle.showArea(view.center, 12);
+  if (view.box) handle.showBox(view.box);
+  else if (view.center) handle.showArea(view.center, 12);
   else handle.fitPoints(view.fit);
 }
 
@@ -718,7 +715,9 @@ async function refreshStale(tripId) {
     if (!current) break;
     // 받는 동안 사용자가 장소를 바꾸거나 지웠으면 건드리지 않는다
     if (entry.kind === "dest") {
-      if (current.dest?.placeId === entry.placeId) next = setDest(next, tripId, destFromPlace(place, now));
+      // 여행지 이름은 사용자가 적은 것이다("오사카"). 구글 이름(오사카시)으로 바꾸지 않는다
+      const { dest } = current;
+      if (dest?.placeId === entry.placeId) next = setDest(next, tripId, { ...destFromPlace(place, now), name: dest.name });
     } else if (itemsOn(current, entry.date)?.find((i) => i.id === entry.itemId)?.pin?.placeId === entry.placeId) {
       next = setPin(next, tripId, entry.date, entry.itemId, pinFromPlace(place, now));
     }

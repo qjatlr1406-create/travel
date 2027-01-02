@@ -31,6 +31,84 @@ test("toResult falls back when Google leaves fields out", () => {
   assert.equal(toResult({ ...place, displayName: null }).name, "");
 });
 
+// 구글 LatLngBounds와 같은 모양
+const viewport = (south, west, north, east) => ({ toJSON: () => ({ south, west, north, east }) });
+
+test("toResult keeps the box of a place wider than a city, so the map can open on all of it", () => {
+  const bali = { ...place, types: ["administrative_area_level_1", "political"], viewport: viewport(-8.87, 114.43, -8.04, 115.72) };
+  assert.deepEqual(toResult(bali).box, { south: -8.87, west: 114.43, north: -8.04, east: 115.72 });
+  const guam = { ...place, types: ["country", "political"], viewport: viewport(13.14, 144.56, 13.84, 145.21) };
+  assert.deepEqual(Object.keys(toResult(guam).box), ["south", "west", "north", "east"]);
+});
+
+test("toResult leaves the box out for cities, small islands and shops", () => {
+  const boxOf = (types, box) => toResult({ ...place, types, viewport: box && viewport(...box) }).box;
+  assert.equal(boxOf(["locality", "political"], [33.42, 130.03, 33.87, 130.49]), undefined, "후쿠오카시는 50km지만 시내를 크게 보여 준다");
+  assert.equal(boxOf(["colloquial_area", "locality", "political"], [35.52, 139.59, 35.82, 139.94]), undefined, "도쿄");
+  assert.equal(boxOf(["island", "natural_feature"], [11.93, 121.89, 12.01, 121.95]), undefined, "보라카이");
+  assert.equal(boxOf(["restaurant"], [33.588, 130.419, 33.591, 130.422]), undefined);
+  assert.equal(boxOf(["administrative_area_level_1"], null), undefined);
+});
+
+test("toResult names no country for a country itself, so '호주' does not read '호주 · 오스트레일리아'", () => {
+  const australia = { ...place, displayName: "오스트레일리아", types: ["country", "political"], addressComponents: [{ longText: "오스트레일리아", types: ["country", "political"] }] };
+  assert.equal(toResult(australia).country, "");
+});
+
+test("toResult leaves the box out for cities Google calls a country or a province", () => {
+  const boxIn = (country, types) => toResult({
+    ...place, types, addressComponents: [{ longText: country, types: ["country", "political"] }], viewport: viewport(20.5, 116.7, 23.47, 121.05),
+  }).box;
+  assert.equal(boxIn("홍콩", ["country", "political"]), undefined);
+  assert.equal(boxIn("대만", ["administrative_area_level_1", "political"]), undefined, "가오슝의 네모에는 남중국해의 섬까지 들어 있다");
+  assert.ok(boxIn("대만", ["country", "political"]), "대만 전체");
+});
+
+/** 구글의 장소 기능만 흉내 낸 새 지도 모듈. asked에 구글에 보낸 것이 쌓인다 */
+async function withFakePlaces(t, tag, { suggestions = [], places = [] }) {
+  const asked = [];
+  globalThis.window = globalThis;
+  const libs = {
+    places: {
+      Place: { searchByText: async (request) => (asked.push(request), { places }) },
+      AutocompleteSuggestion: { fetchAutocompleteSuggestions: async (request) => (asked.push(request), { suggestions }) },
+    },
+  };
+  globalThis.google = { maps: { importLibrary: async (name) => libs[name] ?? {} } };
+  t.after(() => {
+    for (const name of ["window", "google", "gm_authFailure"]) delete globalThis[name];
+  });
+  const maps = await import(`../js/maps/google.js?${tag}`);
+  await maps.loadMaps("key");
+  return { maps, asked };
+}
+
+test("townNames asks for areas only, in Korean, around the box, and gives back plain answers", async (t) => {
+  const { maps, asked } = await withFakePlaces(t, "towns", {
+    suggestions: [
+      { placePrediction: { placeId: "ChIJa", mainText: { text: "도쿄도" }, secondaryText: { text: "일본" }, types: ["administrative_area_level_1", "political"] } },
+      { placePrediction: { placeId: "ChIJb", mainText: { text: "괌" }, secondaryText: null, types: ["country", "political"] } },
+      { placePrediction: null },
+    ],
+  });
+  const box = { south: -10, west: 95, north: 46, east: 150 };
+  assert.deepEqual(await maps.townNames("도쿄", box), [
+    { placeId: "ChIJa", name: "도쿄도", where: "일본", types: ["administrative_area_level_1", "political"] },
+    { placeId: "ChIJb", name: "괌", where: "", types: ["country", "political"] },
+  ]);
+  assert.deepEqual(asked, [{ input: "도쿄", language: "ko", includedPrimaryTypes: ["(regions)"], locationBias: box }]);
+});
+
+test("searchPlaces looks around a circle or a box, or anywhere", async (t) => {
+  const { maps, asked } = await withFakePlaces(t, "search", { places: [place] });
+  const box = { south: -10, west: 95, north: 46, east: 150 };
+  assert.deepEqual((await maps.searchPlaces("하카타역", { center: { lat: 33.59, lng: 130.4 }, radiusM: 20000 })).map((p) => p.placeId), ["ChIJ1"]);
+  await maps.searchPlaces("호이안", { box });
+  await maps.searchPlaces("하카타역", null);
+  assert.deepEqual(asked.map((r) => r.locationBias), [{ center: { lat: 33.59, lng: 130.4 }, radius: 20000 }, box, undefined]);
+  assert.ok(asked.every((r) => r.fields.includes("viewport") && r.language === "ko"));
+});
+
 test("toResults skips places Google sent without a location instead of failing the whole search", () => {
   const nowhere = { ...place, id: "ChIJ2", location: null };
   const missing = { ...place, id: "ChIJ3", location: undefined };
