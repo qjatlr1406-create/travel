@@ -202,8 +202,8 @@ const WIDE_M = 40000;
 
 /** 도시보다 넓은 곳(발리, 괌, 스위스)의 네모. 도시와 작은 곳은 가운데를 크게 보여 주면 되므로 null */
 function wideBox({ types, country, viewport }) {
-  const city = types.includes("locality") || types.includes("colloquial_area")
-    || country === "홍콩" || (country === "대만" && !types.includes("country")); // 구글은 가오슝을 주처럼 준다. 그 네모에는 남중국해까지 들어 있다
+  const city = types.includes("locality") || country === "홍콩"
+    || (country === "대만" && !types.includes("country")); // 구글은 가오슝을 주처럼 준다. 그 네모에는 남중국해까지 들어 있다
   if (city || !viewport) return null;
   const { south, west, north, east } = viewport.toJSON();
   return distanceMeters({ lat: south, lng: west }, { lat: north, lng: east }) > WIDE_M ? { south, west, north, east } : null;

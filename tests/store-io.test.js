@@ -128,7 +128,7 @@ test("importJson keeps the box of a wide destination and drops a broken one", ()
   // 피지처럼 날짜 변경선에 걸친 곳은 서쪽 숫자가 더 크다
   const fiji = { south: -20.7, west: 176.8, north: -12.4, east: -178.2 };
   assert.deepEqual(read(fiji).box, fiji);
-  for (const bad of ["발리", [1, 2, 3, 4], { ...box, north: undefined }, { ...box, east: 200 }, { ...box, south: -8, north: -9 }, { ...box, west: NaN }]) {
+  for (const bad of ["발리", [1, 2, 3, 4], { ...box, north: undefined }, { ...box, south: -91 }, { ...box, north: 91 }, { ...box, east: 200 }, { ...box, south: -8, north: -9 }, { ...box, west: NaN }]) {
     assert.deepEqual(read(bad), dest, JSON.stringify(bad));
   }
 });

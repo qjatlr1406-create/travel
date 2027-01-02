@@ -2249,6 +2249,7 @@ async function placeSearchFlow(page, context, tag) {
   await searchFor(sheet, "하카타역");
   await sheet.locator(".place-result").nth(2).waitFor();
   assert.equal(await sheet.locator("ul.place-results > li > button.place-result").count(), 3);
+  assert.deepEqual(await sheet.locator(".place-result .result-n").allInnerTexts(), ["1", "2", "3"], "작은 지도의 핀과 같은 번호");
   await sheet.locator(".mini-map-box .fake-pin").nth(2).waitFor({ timeout: 5000 }); // 칸 크기가 정해진 뒤에 그린다
   assert.equal(await sheet.locator(".mini-map-box .fake-pin").count(), 3);
   assert.equal(await sheet.locator(".mini-map-box .fake-map").getAttribute("data-line"), "off");
@@ -2466,6 +2467,9 @@ async function townSearch(page, context, tag) {
   await page.locator("#trip-name").fill("봄 여행");
   await pickPeriod(page, "2027-03-01", "2027-03-03");
 
+  const guide = dest.getByText("원하는 곳이 안 나오면 나라 이름을 같이 적어 보세요.");
+  assert.equal(await guide.count(), 0, "처음 고를 때는 안내가 없다");
+
   // '도쿄': 구글의 첫 답은 도쿄도지만 도시 도쿄로 바로 정해진다. 고를 목록도, 도쿄 안을 가리키는 작은 지도도 없다
   await searchFor(dest, "도쿄", "enter");
   await picked("도쿄 · 일본");
@@ -2475,9 +2479,10 @@ async function townSearch(page, context, tag) {
 
   // 이름이 같은 곳이 여기저기 있으면 이름과 주소를 보고 고른다. 번호도 지도도 없다
   await change();
-  await dest.getByText("원하는 곳이 안 나오면 나라 이름을 같이 적어 보세요.").waitFor();
-  await searchFor(dest, "사파");
+  await guide.waitFor();
+  await searchFor(dest, "사파", "enter");
   await dest.getByText("맞는 곳을 고르세요. 없으면 나라 이름을 같이 적어 보세요.").waitFor();
+  assert.ok(!(await hasFocus(dest.locator("#place-q"))), "키보드가 목록을 가리지 않게 내린다");
   assert.deepEqual(await dest.locator(".place-result").allInnerTexts(),
     ["사파\n필리핀 바탄 사멀 사파", "사파 IV\n필리핀 카비테 로사리오 사파 IV", "Sa Pa\n베트남 라오까이 Sa Pa"]);
   assert.equal(await dest.locator(".mini-map-box").count(), 0);

@@ -39,6 +39,8 @@ test("toResult keeps the box of a place wider than a city, so the map can open o
   assert.deepEqual(toResult(bali).box, { south: -8.87, west: 114.43, north: -8.04, east: 115.72 });
   const guam = { ...place, types: ["country", "political"], viewport: viewport(13.14, 144.56, 13.84, 145.21) };
   assert.deepEqual(Object.keys(toResult(guam).box), ["south", "west", "north", "east"]);
+  const kansai = { ...place, types: ["colloquial_area", "political"], viewport: viewport(33.43, 134.25, 35.78, 136.99) };
+  assert.ok(toResult(kansai).box, "간사이는 도시가 아니라 지방이다");
 });
 
 test("toResult leaves the box out for cities, small islands and shops", () => {
@@ -46,6 +48,7 @@ test("toResult leaves the box out for cities, small islands and shops", () => {
   assert.equal(boxOf(["locality", "political"], [33.42, 130.03, 33.87, 130.49]), undefined, "후쿠오카시는 50km지만 시내를 크게 보여 준다");
   assert.equal(boxOf(["colloquial_area", "locality", "political"], [35.52, 139.59, 35.82, 139.94]), undefined, "도쿄");
   assert.equal(boxOf(["island", "natural_feature"], [11.93, 121.89, 12.01, 121.95]), undefined, "보라카이");
+  assert.equal(boxOf(["colloquial_area", "political"], [33.24, 131.33, 33.28, 131.38]), undefined, "유후인");
   assert.equal(boxOf(["restaurant"], [33.588, 130.419, 33.591, 130.422]), undefined);
   assert.equal(boxOf(["administrative_area_level_1"], null), undefined);
 });

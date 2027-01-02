@@ -39,12 +39,12 @@ test("pickTown takes 나하 for 오키나와: the whole prefecture is mostly sea
 });
 
 test("pickTown leaves 세부 to the place search, which knows the city", () => {
-  check({ 세부: null, "필리핀 세부": null });
+  check({ 세부: null, "필리핀 세부": null, Cebu: null });
 });
 
 test("pickTown keeps the prefecture when it is the better known one, or has no such city", () => {
   check({
-    야마나시: "야마나시현 (일본)", 이바라키: "이바라키현 (일본)",
+    야마나시: "야마나시현 (일본)", 도치기: "도치기현 (일본)", 이바라키: "이바라키현 (일본)",
     군마: "군마현 (일본)", 이와테: "이와테현 (일본)",
   });
 });
@@ -74,7 +74,9 @@ test("pickTown gives up when the answers are other places", () => {
   check({
     호이안: null, // 답이 없다
     보라카이: null, 마우이: null, 시코쿠: null, // 글자가 더 붙은 다른 곳: 보라카이 그랜트(인도), 마우이거(인도), 시코쿠추오시
-    산토리니: null, 시라카와고: null, // 적은 글자의 일부만 같은 곳: 리니(미국), 시라카와(도쿄)
+    산토리니: null, 시라카와고: null, 크라비: null, // 적은 글자의 일부만 같은 곳: 리니(미국), 시라카와(도쿄), 크라(인도)
+    하롱베이: null, // 비슷한 도시 여럿: 롱 베이(자메이카), 베이징 …
+    심천: null, // 한국의 길 이름뿐이다: 심천공원길
     유후인: null, 사파: null,
     기노사키: null, // 이름이 같은 동네가 두 곳
   });
@@ -88,12 +90,12 @@ test("pickTown doubts a city that comes after another place with a longer name",
 test("pickTown reads the country or city written next to the name", () => {
   check({
     "일본 도쿄": "도쿄 (일본 도쿄도)", "베트남 다낭": "다낭 (베트남 다낭 Hai Chau)", "뉴욕 맨해튼": "맨해튼 (미국 뉴욕주 뉴욕)",
-    "도쿄 신주쿠": "신주쿠구 (일본 도쿄도)", "도쿄 여행": "도쿄 (일본 도쿄도)",
+    "도쿄 신주쿠": "신주쿠구 (일본 도쿄도)", "도쿄 여행": "도쿄 (일본 도쿄도)", 도쿄여행: "도쿄 (일본 도쿄도)",
   });
 });
 
 test("pickTown does not ignore a word it cannot explain", () => {
-  check({ "베트남 달랏": null, "코론 팔라완": null, "오사카 교토": null, "하노이 사파": null });
+  check({ "베트남 달랏": null, "코론 팔라완": null, "오사카 교토": null, "하노이 사파": null, "사파 베트남": null });
 });
 
 test("pickTown reads English names, with or without accents", () => {
@@ -138,6 +140,7 @@ test("findTowns leaves the country and '여행' out of the name, and keeps the o
   const nameFor = async (text, details) => (await findTowns(text, google({ names: answersFor(text), details }))).town.name;
   assert.equal(await nameFor("일본 도쿄", place("도쿄", 35.68, 139.77)), "도쿄");
   assert.equal(await nameFor("도쿄 여행", place("도쿄", 35.68, 139.77)), "도쿄");
+  assert.equal(await nameFor("도쿄여행", place("도쿄", 35.68, 139.77)), "도쿄");
   assert.equal(await nameFor("도쿄 신주쿠", place("신주쿠구", 35.69, 139.7)), "도쿄 신주쿠");
   assert.equal(await nameFor("괌", place("괌", 13.38, 144.7, { country: "괌" })), "괌");
 });
@@ -152,6 +155,8 @@ test("findTowns asks the place search when Google does not know the name as a ci
   const { town } = await findTowns("보라카이", g);
   assert.deepEqual([town.name, town.country], ["보라카이", "필리핀"]);
   assert.deepEqual(asked(g), ["townNames", "searchPlaces"]);
+  const english = await findTowns("boracay", google({ places: [place("보라카이 섬", 11.97, 121.92)] }));
+  assert.equal(english.town.name, "보라카이 섬", "영어로 적었으면 구글의 한글 이름");
 });
 
 test("findTowns asks both searches around the same fixed box, so the answer does not depend on where the phone is", async () => {

@@ -16,8 +16,8 @@ const PREFECTURES = ["야마나시현", "도치기현", "이바라키현"];
 const key = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC")
   .toLowerCase().replaceAll("đ", "d").replace(/[\s·.,'’()-]/g, "");
 
-/** 적은 글자를 낱말로. "도쿄 여행"의 '여행'은 이름이 아니다 */
-const wordsOf = (text) => text.split(/[\s,·/]+/).filter((w) => w && w !== "여행");
+/** 적은 글자를 낱말로. "도쿄 여행", "도쿄여행"의 '여행'은 이름이 아니다 */
+const wordsOf = (text) => text.split(/[\s,·/]+/).map((w) => w.replace(/여행$/, "")).filter(Boolean);
 
 const kindOf = ({ types }) => {
   const is = (...names) => names.some((name) => types.includes(name));
@@ -30,7 +30,7 @@ const kindOf = ({ types }) => {
 function tailOf(name, word) {
   const [short, long] = name.length <= word.length ? [name, word] : [word, name];
   const tail = long.startsWith(short) ? long.slice(short.length) : null;
-  return tail === "" || (short && tail && TAIL.test(tail)) ? tail : null;
+  return tail === "" || (tail && TAIL.test(tail)) ? tail : null;
 }
 
 /** 이 답이 적은 글자와 맞는지(tailOf의 값). 여러 낱말이면 나머지 낱말("일본")은 그곳의 주소에 있어야 한다 */
