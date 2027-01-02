@@ -715,9 +715,10 @@ async function refreshStale(tripId) {
     if (!current) break;
     // 받는 동안 사용자가 장소를 바꾸거나 지웠으면 건드리지 않는다
     if (entry.kind === "dest") {
-      // 여행지 이름은 사용자가 적은 것이다("오사카"). 구글 이름(오사카시)으로 바꾸지 않는다
+      // 이름은 사용자가 적은 것이다("오사카"). 구글 이름(오사카시)으로 바꾸지 않는다.
+      // 네모는 고를 때 있던 것만 새로 받는다: 예전 버전에서 고른 도쿄도에 생기면 지도가 먼 섬까지 보이게 바뀐다
       const { dest } = current;
-      if (dest?.placeId === entry.placeId) next = setDest(next, tripId, { ...destFromPlace(place, now), name: dest.name });
+      if (dest?.placeId === entry.placeId) next = setDest(next, tripId, destFromPlace({ ...place, name: dest.name, box: dest.box && place.box }, now));
     } else if (itemsOn(current, entry.date)?.find((i) => i.id === entry.itemId)?.pin?.placeId === entry.placeId) {
       next = setPin(next, tripId, entry.date, entry.itemId, pinFromPlace(place, now));
     }

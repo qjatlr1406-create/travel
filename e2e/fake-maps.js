@@ -22,7 +22,7 @@ const TOWNS = {
 const town = (placeId, name, lat, lng, country, more) => ({ placeId, name, address: `${country} ${name}`, lat, lng, category: "기타", group: "etc", area: "", country, ...more });
 const TOWN_PLACES = [
   town("ChIJtokyo", "도쿄", 35.6804, 139.769, "일본"),
-  town("ChIJtokyoto", "도쿄도", 35.6764, 139.65, "일본"),
+  town("ChIJtokyoto", "도쿄도", 35.6764, 139.65, "일본", { box: { south: 34.58, west: 138.3, north: 36.44, east: 141.24 } }), // 먼 섬까지 들어 있다
   town("ChIJosaka", "오사카시", 34.6937, 135.5023, "일본"),
   town("ChIJbali", "발리", -8.4095, 115.1889, "인도네시아", { box: { south: -8.87, west: 114.43, north: -8.04, east: 115.72 } }),
 ];

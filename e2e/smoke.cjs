@@ -2532,18 +2532,30 @@ async function townSearch(page, context, tag) {
   await page.waitForFunction(() => document.querySelector(".map-area [data-center]")?.dataset.center === "34.6937,135.5023");
   assert.equal(await page.locator(".map-area [data-box]").count(), 0);
 
-  // 30일이 지나 좌표를 다시 받아도 적은 이름이 구글 이름(오사카시)으로 바뀌지 않는다
-  await page.evaluate(() => {
-    const data = JSON.parse(localStorage.getItem("travel-app:v2"));
-    for (const trip of data.trips) if (trip.name === "봄 여행") trip.dest.fetchedAt = new Date(Date.now() - 40 * 86400000).toISOString();
-    localStorage.setItem("travel-app:v2", JSON.stringify(data));
-  });
-  await page.reload();
-  const today = new Date().toISOString().slice(0, 10);
-  await page.waitForFunction((day) =>
-    JSON.parse(localStorage.getItem("travel-app:v2")).trips.find((t) => t.name === "봄 여행").dest.fetchedAt.startsWith(day), today);
-  const { dest: again } = (await storedTrips(page)).find((t) => t.name === "봄 여행");
-  assert.deepEqual([again.name, again.country, again.placeId], ["오사카", "일본", "ChIJosaka"]);
+  // 30일이 지나 좌표를 다시 받는다: 저장된 여행지를 40일 전에 받은 것으로 바꾸고 다시 열면 새로 받은 것이 저장된다
+  const springDest = async () => (await storedTrips(page)).find((t) => t.name === "봄 여행").dest;
+  const refreshed = async (dest) => {
+    await page.evaluate((saved) => {
+      const data = JSON.parse(localStorage.getItem("travel-app:v2"));
+      data.trips.find((t) => t.name === "봄 여행").dest = { ...saved, fetchedAt: new Date(Date.now() - 40 * 86400000).toISOString() };
+      localStorage.setItem("travel-app:v2", JSON.stringify(data));
+    }, dest);
+    await page.reload();
+    await page.waitForFunction((day) =>
+      JSON.parse(localStorage.getItem("travel-app:v2")).trips.find((t) => t.name === "봄 여행").dest.fetchedAt.startsWith(day), new Date().toISOString().slice(0, 10));
+    return springDest();
+  };
+  // 적은 이름이 구글 이름(오사카시)으로 바뀌지 않는다
+  const osaka = await refreshed(await springDest());
+  assert.deepEqual([osaka.name, osaka.country, osaka.placeId], ["오사카", "일본", "ChIJosaka"]);
+  // 예전 버전에서 고른 도쿄도는 보던 대로 가운데를 보여 준다. 먼 섬까지 든 네모가 새로 생기지 않는다
+  const tokyoto = { provider: "google", placeId: "ChIJtokyoto", name: "도쿄도", country: "일본", lat: 35.6, lng: 139.6 };
+  const kept = await refreshed(tokyoto);
+  assert.deepEqual([kept.name, kept.lat, kept.lng, kept.box], ["도쿄도", 35.6764, 139.65, undefined]);
+  await page.waitForFunction(() => document.querySelector(".map-area [data-center]")?.dataset.center === "35.6764,139.65");
+  // 네모가 있던 곳은 네모도 새로 받는다
+  const bali = await refreshed({ provider: "google", placeId: "ChIJbali", name: "발리", country: "인도네시아", lat: -8.4, lng: 115.1, box: { south: -9, west: 114, north: -8, east: 116 } });
+  assert.deepEqual(bali.box, { south: -8.87, west: 114.43, north: -8.04, east: 115.72 });
 }
 
 // ---- 여행 목록: 가까운 여행 큰 카드, 남은 날, 지난 여행 ----
